@@ -19,7 +19,8 @@ jobs:
         with:
           go-version-file: desktop/go.mod
           cache-dependency-path: desktop/go.sum
-      - run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev
+      - run: sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends libgtk-3-dev libwebkit2gtk-4.1-dev
+        timeout-minutes: 8
       - run: go vet ./... && go test ./...
         working-directory: agent
       - run: go test -tags desktop,production,webkit2_41 ./... && go build -tags desktop,production,webkit2_41 .
