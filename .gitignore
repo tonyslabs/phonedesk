@@ -8,3 +8,5 @@ ios/Info.plist
 android/**/build/
 android/local.properties
 *.apk
+desktop/desktop
+desktop/*.exe

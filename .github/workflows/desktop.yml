@@ -1,0 +1,28 @@
+name: agente y escritorio
+
+on:
+  push:
+    paths: [agent/**, desktop/**, .github/workflows/desktop.yml]
+  pull_request:
+    paths: [agent/**, desktop/**]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: desktop/go.mod
+          cache-dependency-path: desktop/go.sum
+      - run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev
+      - run: go vet ./... && go test ./...
+        working-directory: agent
+      - run: go test -tags desktop,production,webkit2_41 ./... && go build -tags desktop,production,webkit2_41 .
+        working-directory: desktop
+      - run: GOOS=windows CGO_ENABLED=0 go build -tags desktop,production .
+        working-directory: desktop

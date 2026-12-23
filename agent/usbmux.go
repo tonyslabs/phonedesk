@@ -7,6 +7,7 @@ import (
 	"net"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -14,6 +15,7 @@ const muxSocket = "/var/run/usbmuxd"
 
 var (
 	deviceIDRe = regexp.MustCompile(`<key>DeviceID</key>\s*<integer>(\d+)</integer>`)
+	serialRe   = regexp.MustCompile(`<key>SerialNumber</key>\s*<string>([^<]+)</string>`)
 	resultRe   = regexp.MustCompile(`<key>Number</key>\s*<integer>(\d+)</integer>`)
 )
 
@@ -45,30 +47,70 @@ func muxRequest(c net.Conn, fields string) (string, error) {
 	return string(reply), err
 }
 
-// dialUSB abre un túnel por cable hasta un puerto del primer iPhone conectado.
-func dialUSB(port uint16) (net.Conn, error) {
-	list, err := net.Dial("unix", muxSocket)
-	if err != nil {
-		return nil, err
-	}
-	defer list.Close()
-	list.SetDeadline(time.Now().Add(5 * time.Second))
-	reply, err := muxRequest(list, `<key>MessageType</key><string>ListDevices</string>`)
-	if err != nil {
-		return nil, err
-	}
-	id := deviceIDRe.FindStringSubmatch(reply)
-	if id == nil {
-		return nil, fmt.Errorf("no hay ningún iPhone conectado")
-	}
+type muxDevice struct{ id, serial string }
 
+// muxDevices saca los iPhone conectados por cable de la respuesta a ListDevices.
+func muxDevices(reply string) []muxDevice {
+	out := []muxDevice{}
+	// Cada equipo trae un bloque Properties con sus datos.
+	for _, block := range strings.Split(reply, "<key>Properties</key>")[1:] {
+		block, _, _ = strings.Cut(block, "</dict>")
+		id, serial := deviceIDRe.FindStringSubmatch(block), serialRe.FindStringSubmatch(block)
+		if id == nil || serial == nil || strings.Contains(block, "<string>Network</string>") {
+			continue
+		}
+		out = append(out, muxDevice{id[1], serial[1]})
+	}
+	return out
+}
+
+// muxList pide a usbmuxd los iPhone que están por cable.
+func muxList() ([]muxDevice, error) {
+	c, err := net.Dial("unix", muxSocket)
+	if err != nil {
+		return nil, err
+	}
+	defer c.Close()
+	c.SetDeadline(time.Now().Add(5 * time.Second))
+	reply, err := muxRequest(c, `<key>MessageType</key><string>ListDevices</string>`)
+	if err != nil {
+		return nil, err
+	}
+	return muxDevices(reply), nil
+}
+
+func seeIPhone(phones *registry, serial string) bool {
+	return phones.allow(serial, "iPhone", "iPhone …"+serial[max(0, len(serial)-4):])
+}
+
+// dialUSB abre un túnel por cable hasta la app en un iPhone aprobado.
+func dialUSB(port uint16, phones *registry) (net.Conn, string, error) {
+	devices, err := muxList()
+	if err != nil {
+		return nil, "", err
+	}
+	err = fmt.Errorf("no hay ningún iPhone conectado")
+	for _, d := range devices {
+		if !seeIPhone(phones, d.serial) {
+			err = fmt.Errorf("hay un iPhone sin aprobar (phonedesk-agent admin)")
+			continue
+		}
+		var conn net.Conn
+		if conn, err = muxConnect(d.id, port); err == nil {
+			return conn, d.serial, nil
+		}
+	}
+	return nil, "", err
+}
+
+func muxConnect(deviceID string, port uint16) (net.Conn, error) {
 	c, err := net.Dial("unix", muxSocket)
 	if err != nil {
 		return nil, err
 	}
 	c.SetDeadline(time.Now().Add(5 * time.Second))
-	reply, err = muxRequest(c, `<key>MessageType</key><string>Connect</string>`+
-		`<key>DeviceID</key><integer>`+id[1]+`</integer>`+
+	reply, err := muxRequest(c, `<key>MessageType</key><string>Connect</string>`+
+		`<key>DeviceID</key><integer>`+deviceID+`</integer>`+
 		`<key>PortNumber</key><integer>`+strconv.Itoa(int(muxPort(port)))+`</integer>`)
 	if err == nil {
 		if r := resultRe.FindStringSubmatch(reply); r == nil || r[1] != "0" {

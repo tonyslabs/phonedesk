@@ -1,4 +1,6 @@
 [Unit]
+Requires=phonedesk.socket
+After=phonedesk.socket
 Description=Agente phonedesk
 After=graphical-session.target
 

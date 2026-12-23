@@ -134,6 +134,7 @@ func webHandler(a *app) http.Handler {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
+	a.adminRoutes(mux)
 	return onlyKnownHosts(mux)
 }
 

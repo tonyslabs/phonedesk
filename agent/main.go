@@ -6,6 +6,8 @@ import (
 	"crypto/rand"
 	_ "embed"
 	"encoding/base64"
+	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/http"
@@ -40,12 +42,13 @@ func main() {
 		log.Fatal(err)
 	}
 	dir = filepath.Join(dir, "phonedesk")
-	if len(os.Args) > 1 && os.Args[1] == "editor" {
-		if err := openEditor(dir); err != nil {
+	if len(os.Args) > 1 && (os.Args[1] == "admin" || os.Args[1] == "editor") {
+		if err := openPage(dir, os.Args[1]); err != nil {
 			log.Fatal(err)
 		}
 		return
 	}
+	log.SetOutput(io.MultiWriter(os.Stderr, logs))
 	token, err := loadToken(dir)
 	if err != nil {
 		log.Printf("clave del editor: %v (no se podrán editar botones)", err)
@@ -59,27 +62,42 @@ func main() {
 		log.Printf("actions.json: %v", err)
 	}
 	a := &app{data: newCollector(), config: config, actions: actions, page: renderPanel(), login: os.Getenv("PHONEDESK_LOGIN"), token: token}
+	if a.phones, err = openRegistry(filepath.Join(dir, "phones.json")); err != nil {
+		log.Printf("phones.json: %v (hay que aprobar los teléfonos de nuevo)", err)
+	}
 	go a.data.run(context.Background())
+	// Sin su puerto el agente no sigue: otro proceso estaría recibiendo la clave del panel.
+	ln, err := listener()
+	if err != nil {
+		log.Fatal(err)
+	}
 	go func() {
-		srv := &http.Server{Addr: webAddr, Handler: webHandler(a), ReadHeaderTimeout: 5 * time.Second}
+		srv := &http.Server{Handler: webHandler(a), ReadHeaderTimeout: 5 * time.Second}
 		log.Printf("modo IP en http://%s", webAddr)
-		log.Print(srv.ListenAndServe())
+		log.Fatal(srv.Serve(ln))
 	}()
 
+	go a.phones.watch()
 	// Cada tipo de teléfono tiene su propio cable; pueden estar los dos a la vez.
-	go a.cable("Android", dialADB)
-	a.cable("iPhone", func() (net.Conn, error) { return dialUSB(appPort) })
+	go a.cable("Android", func() (net.Conn, string, error) { return dialADB(a.phones) })
+	a.cable("iPhone", func() (net.Conn, string, error) { return dialUSB(appPort, a.phones) })
 }
 
 // cable mantiene una conexión con un tipo de teléfono y la recupera si se corta.
-func (a *app) cable(name string, dial func() (net.Conn, error)) {
+func (a *app) cable(name string, dial func() (net.Conn, string, error)) {
 	last := ""
 	for {
-		conn, err := dial()
+		conn, id, err := dial()
 		if err == nil {
-			log.Printf("%s: conectado por cable", name)
-			last = ""
-			err = a.serve(conn)
+			if a.phones.connected(id, conn) {
+				log.Printf("%s: conectado por cable", name)
+				last = ""
+				err = a.serve(conn)
+				a.phones.disconnected(id)
+			} else {
+				conn.Close()
+				err = fmt.Errorf("se retiró la aprobación")
+			}
 		}
 		// Solo se registra cuando el error cambia, para no llenar el log al reintentar.
 		if err.Error() != last {

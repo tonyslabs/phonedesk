@@ -1,0 +1,8 @@
+[Unit]
+Description=Puerto local de phonedesk
+
+[Socket]
+ListenStream=127.0.0.1:7421
+
+[Install]
+WantedBy=sockets.target

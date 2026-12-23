@@ -13,6 +13,7 @@ type app struct {
 	page    string
 	login   string
 	token   string
+	phones  *registry
 }
 
 type state struct {

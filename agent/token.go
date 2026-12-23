@@ -30,16 +30,16 @@ func loadToken(dir string) (string, error) {
 	return token, os.WriteFile(path, []byte(token), 0o600)
 }
 
-// openEditor abre el editor con la clave. Va en un archivo privado y no en los
+// openPage abre el panel o el editor con la clave. Va en un archivo privado y no en los
 // argumentos del navegador, que otros usuarios pueden ver.
-func openEditor(dir string) error {
+func openPage(dir, page string) error {
 	token, err := loadToken(dir)
 	if err != nil {
 		return err
 	}
-	jump := filepath.Join(dir, "abrir-editor.html")
-	page := fmt.Sprintf(`<meta http-equiv="refresh" content="0;url=http://%s/editor#%s">`, webAddr, token)
-	if err := os.WriteFile(jump, []byte(page), 0o600); err != nil {
+	jump := filepath.Join(dir, "abrir-"+page+".html")
+	html := fmt.Sprintf(`<meta http-equiv="refresh" content="0;url=http://%s/%s#%s">`, webAddr, page, token)
+	if err := os.WriteFile(jump, []byte(html), 0o600); err != nil {
 		return err
 	}
 	return exec.Command("xdg-open", jump).Run()

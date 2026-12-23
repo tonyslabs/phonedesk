@@ -44,14 +44,17 @@ Necesita Go, `playerctl` y `pamixer`; `usbmuxd` para iPhone y `adb` para Android
 ```sh
 git clone https://github.com/tonyslabs/phonedesk && cd phonedesk/agent
 go build -o ~/.local/bin/phonedesk-agent .
-cp ../deploy/phonedesk.service ~/.config/systemd/user/
-systemctl --user enable --now phonedesk
+cp ../deploy/phonedesk.service ../deploy/phonedesk.socket ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now phonedesk.socket phonedesk.service
 ```
+Usá el `.socket`: retiene el puerto 7421 aunque el agente se reinicie, así otro proceso no puede
+ocuparlo y hacerse con la clave del panel.
 
 ### 2. App del iPhone
 1. Bajá `phonedesk-unsigned.ipa` del [último release](https://github.com/tonyslabs/phonedesk/releases/latest).
 2. Firmala e instalala con [iloader](https://github.com/nab138/iloader) u otra herramienta similar.
-3. Abrila con el teléfono conectado. El panel aparece solo.
+3. Abrila con el teléfono conectado y [aprobalo](#administración).
 
 Con un Apple ID gratuito la firma **caduca cada 7 días**. En `deploy/signing/` hay un aviso
 opcional (usa [ntfy](https://ntfy.sh) desde un segundo equipo; adaptá rutas a tu caso).
@@ -64,7 +67,24 @@ Android (`ANDROID_HOME`):
 cd android && ./gradlew assembleDebug
 adb install app/build/outputs/apk/debug/app-debug.apk
 ```
-Activá la depuración USB en el teléfono, aceptá la clave de la PC y abrí la app.
+Activá la depuración USB en el teléfono, aceptá la clave de la PC, abrí la app y [aprobá el teléfono](#administración).
+
+## Administración
+
+Una ventana de escritorio (o el navegador) para aprobar teléfonos, instalar la app en un Android,
+editar el tablero y ver el registro.
+
+```sh
+phonedesk-agent admin        # en el navegador
+```
+Como app de escritorio (Linux; necesita GTK 3 y WebKitGTK 4.1):
+```sh
+cd desktop && go build -tags desktop,production,webkit2_41 -o ~/.local/bin/phonedesk .
+cp ../deploy/phonedesk.desktop ~/.local/share/applications/
+```
+La ventana también compila para Windows, pero el agente todavía no.
+
+**Cada teléfono nuevo hay que aprobarlo** antes de que reciba nada por cable.
 
 ## Personalizar
 
@@ -103,9 +123,9 @@ La dirección se escribe en la app (tocar con tres dedos para cambiarla).
   tu usuario de Tailscale.
 - Por cable, cada conexión usa una clave que las páginas web embebidas no pueden leer.
 - En Android otras apps del teléfono no pueden conectarse: solo `adb`.
-- **Límite:** la PC no distingue tu teléfono de otro. Quien enchufe un equipo con la app (iPhone, o
-  Android con depuración USB) ve el panel y puede usar tus botones. No puede definir comandos.
-  El emparejamiento por teléfono está pendiente.
+- Un teléfono sin aprobar no recibe datos ni puede accionar nada.
+- **Límite:** la aprobación es por número de serie. Frena a quien enchufa otro teléfono, no a quien
+  falsifica el serial del tuyo. Ninguno puede definir comandos.
 
 ## Protocolo del cable
 

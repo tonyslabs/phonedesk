@@ -38,12 +38,17 @@ const (
 )
 
 // dialADB abre un túnel por cable hasta la app en el primer Android que la tenga abierta.
-func dialADB() (net.Conn, error) {
+func dialADB(phones *registry) (net.Conn, string, error) {
 	list, err := adb("devices", "-l")
 	if err != nil {
-		return nil, fmt.Errorf("adb no disponible: %w", err)
+		return nil, "", fmt.Errorf("adb no disponible: %w", err)
 	}
+	pending := false
 	for _, serial := range cabled(list) {
+		if !phones.allow(serial, "Android", modelOf(list, serial)) {
+			pending = true
+			continue
+		}
 		// Con la app cerrada no se hace nada: ni se la despierta ni se abre el túnel.
 		if _, err := adb("-s", serial, "shell", "pidof", androidPkg); err != nil {
 			continue
@@ -67,12 +72,31 @@ func dialADB() (net.Conn, error) {
 		conn.SetReadDeadline(time.Now().Add(3 * time.Second))
 		if greeted(conn, key) {
 			conn.SetReadDeadline(time.Time{})
-			return &forwarded{Conn: conn, serial: serial, local: local}, nil
+			return &forwarded{Conn: conn, serial: serial, local: local}, serial, nil
 		}
 		conn.Close()
 		adb("-s", serial, "forward", "--remove", "tcp:"+local)
 	}
-	return nil, fmt.Errorf("ningún Android con la app abierta")
+	if pending {
+		return nil, "", fmt.Errorf("hay un Android sin aprobar (phonedesk-agent admin)")
+	}
+	return nil, "", fmt.Errorf("ningún Android con la app abierta")
+}
+
+// modelOf saca el modelo que `adb devices -l` anota junto al serial.
+func modelOf(list, serial string) string {
+	for _, line := range strings.Split(list, "\n") {
+		f := strings.Fields(line)
+		if len(f) == 0 || f[0] != serial {
+			continue
+		}
+		for _, field := range f {
+			if model, ok := strings.CutPrefix(field, "model:"); ok {
+				return strings.ReplaceAll(model, "_", " ")
+			}
+		}
+	}
+	return "Android"
 }
 
 func greeted(r io.Reader, key string) bool {

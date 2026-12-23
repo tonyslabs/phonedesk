@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=phonedesk
+Comment=Administrar el teléfono como pantalla
+Exec=phonedesk
+Terminal=false
+Categories=Utility;

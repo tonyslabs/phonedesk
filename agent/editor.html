@@ -4,6 +4,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>phonedesk · editor</title>
 <style>
+  .framed aside:first-of-type h1{display:none}
   :root{--accent:#e5392f;--surface:#131316;--surface2:#1d1d22;--line:#2a2a30;--dim:#9a9aa0}
   *{box-sizing:border-box;margin:0}
   body{background:#08080a;color:#f4f4f5;font:14px system-ui,sans-serif;display:grid;grid-template-columns:200px minmax(0,1fr) 300px;gap:16px;padding:16px;height:100vh}
@@ -54,6 +55,7 @@
   <div class="box" id="theme"></div>
 </aside>
 <script>
+  if (window.parent !== window) document.documentElement.classList.add('framed');
   const $ = id => document.getElementById(id);
   const TYPES = {clock: 'Reloj', ai: 'Consumo de IA', music: 'Música', system: 'Sistema', buttons: 'Botones',
                  calendar: 'Calendario', timer: 'Temporizador', note: 'Nota', web: 'Página web', data: 'Dato propio'};
