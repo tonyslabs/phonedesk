@@ -98,7 +98,9 @@ Cada mensaje: 4 bytes (longitud, big-endian) + JSON UTF-8.
 - PC → teléfono: `{"type":"html","html":"…"}` y `{"type":"data","data":{…}}`
 - teléfono → PC: `{"type":"action","name":"<clave>|<acción>"}`
 
-## Créditos
+## Licencia y créditos
+
+Código bajo licencia [MIT](LICENSE).
 
 La fuente [Doto](https://github.com/oliverlalan/Doto) se distribuye bajo SIL Open Font License 1.1
 (ver `agent/OFL-Doto.txt`).
