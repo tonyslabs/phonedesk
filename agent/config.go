@@ -23,6 +23,10 @@ type Widget struct {
 	Text string `json:"text,omitempty"` // nota
 	URL  string `json:"url,omitempty"`  // página web
 	Key  string `json:"key,omitempty"`  // dato propio
+
+	Color string   `json:"color,omitempty"` // acento propio de la ficha
+	Style string   `json:"style,omitempty"` // variante de dibujo
+	Keys  []string `json:"keys,omitempty"`  // agentes del widget de IA
 }
 
 type Page struct {
@@ -33,6 +37,9 @@ type Page struct {
 type Config struct {
 	Accent string `json:"accent"`
 	Font   string `json:"font"`
+	Card   string `json:"card,omitempty"`
+	Radius string `json:"radius,omitempty"`
+	Back   string `json:"back,omitempty"`
 	Pages  []Page `json:"pages"`
 }
 
@@ -44,7 +51,12 @@ const (
 
 var (
 	widgetTypes = map[string]bool{"clock": true, "system": true, "music": true, "buttons": true,
-		"note": true, "web": true, "data": true}
+		"note": true, "web": true, "data": true, "ai": true, "calendar": true, "timer": true}
+	// Valores admitidos; la cadena vacía significa "el de fábrica".
+	styles  = map[string]bool{"": true, "digital": true, "analog": true, "rings": true, "bars": true}
+	cards   = map[string]bool{"": true, "filled": true, "outline": true, "glass": true}
+	radii   = map[string]bool{"": true, "round": true, "soft": true, "square": true}
+	backs   = map[string]bool{"": true, "black": true, "glow": true, "art": true}
 	colorRe = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 	keyRe   = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,40}$`)
 )
@@ -54,6 +66,15 @@ func defaultConfig() Config {
 		{Type: "clock", W: 2, H: 1}, {Type: "system", W: 1, H: 1}, {Type: "note", W: 1, H: 1},
 		{Type: "music", W: 2, H: 1}, {Type: "buttons", W: 2, H: 1},
 	}}}}
+}
+
+func allKeys(keys []string) bool {
+	for _, k := range keys {
+		if !keyRe.MatchString(k) {
+			return false
+		}
+	}
+	return true
 }
 
 func validURL(raw string) bool {
@@ -85,6 +106,9 @@ func (c Config) validate() error {
 	if c.Font != "dots" && c.Font != "mono" && c.Font != "system" {
 		return errors.New("fuente inválida")
 	}
+	if !cards[c.Card] || !radii[c.Radius] || !backs[c.Back] {
+		return errors.New("estilo inválido")
+	}
 	if len(c.Pages) < 1 || len(c.Pages) > maxPages {
 		return errors.New("número de páginas inválido")
 	}
@@ -102,6 +126,12 @@ func (c Config) validate() error {
 				return errors.New("la web debe usar https")
 			case w.Key != "" && !keyRe.MatchString(w.Key):
 				return errors.New("clave de dato inválida")
+			case w.Color != "" && !colorRe.MatchString(w.Color):
+				return errors.New("color inválido")
+			case !styles[w.Style]:
+				return errors.New("estilo inválido")
+			case len(w.Keys) > 8 || !allKeys(w.Keys):
+				return errors.New("lista de agentes inválida")
 			}
 		}
 	}

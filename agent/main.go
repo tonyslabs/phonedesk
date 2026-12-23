@@ -23,6 +23,9 @@ const (
 //go:embed panel.html
 var panelTemplate string
 
+//go:embed editor.html
+var editorPage string
+
 //go:embed doto.ttf
 var doto []byte
 
@@ -37,6 +40,16 @@ func main() {
 		log.Fatal(err)
 	}
 	dir = filepath.Join(dir, "phonedesk")
+	if len(os.Args) > 1 && os.Args[1] == "editor" {
+		if err := openEditor(dir); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+	token, err := loadToken(dir)
+	if err != nil {
+		log.Printf("clave del editor: %v (no se podrán editar botones)", err)
+	}
 	config, err := openStore(filepath.Join(dir, "config.json"))
 	if err != nil {
 		log.Printf("config.json: %v (se usa el diseño de fábrica)", err)
@@ -45,7 +58,7 @@ func main() {
 	if err != nil {
 		log.Printf("actions.json: %v", err)
 	}
-	a := &app{data: newCollector(), config: config, actions: actions, page: renderPanel(), login: os.Getenv("PHONEDESK_LOGIN")}
+	a := &app{data: newCollector(), config: config, actions: actions, page: renderPanel(), login: os.Getenv("PHONEDESK_LOGIN"), token: token}
 	go a.data.run(context.Background())
 	go func() {
 		srv := &http.Server{Addr: webAddr, Handler: webHandler(a), ReadHeaderTimeout: 5 * time.Second}
@@ -99,12 +112,13 @@ func (a *app) serve(conn net.Conn) error {
 	}
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
+	sentArt := ""
 	for {
 		select {
 		case err := <-done:
 			return err
 		case <-tick.C:
-			if err := send(message{Type: "data", Data: a.state()}); err != nil {
+			if err := send(message{Type: "data", Data: withArt(a.state(), &sentArt)}); err != nil {
 				return err
 			}
 		}

@@ -12,16 +12,28 @@ type app struct {
 	actions *runner
 	page    string
 	login   string
+	token   string
 }
 
 type state struct {
 	snapshot
 	Config  Config   `json:"config"`
 	Buttons []button `json:"buttons"`
+	Art     string   `json:"art,omitempty"` // solo cuando cambia la carátula
 }
 
 func (a *app) state() state {
 	return state{snapshot: a.data.get(), Config: a.config.get(), Buttons: a.actions.buttons()}
+}
+
+// withArt adjunta la carátula si el receptor todavía no la tiene.
+func withArt(s state, sent *string) state {
+	if s.Music != nil && s.Music.ArtID != "" && s.Music.ArtID != *sent {
+		if s.Art = artByID(s.Music.ArtID); s.Art != "" {
+			*sent = s.Music.ArtID
+		}
+	}
+	return s
 }
 
 // stateFor oculta notas, direcciones y datos propios a quien no es de confianza.
@@ -31,6 +43,11 @@ func (a *app) stateFor(trusted bool) state {
 		return s
 	}
 	s.Data = nil
+	if s.Music != nil {
+		m := *s.Music
+		m.ArtID = "" // la carátula puede ser un archivo local
+		s.Music = &m
+	}
 	pages := make([]Page, len(s.Config.Pages))
 	for i, p := range s.Config.Pages {
 		pages[i].Widgets = append([]Widget{}, p.Widgets...)

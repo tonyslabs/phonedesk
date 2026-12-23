@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/subtle"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -19,6 +20,39 @@ func webHandler(a *app) http.Handler {
 		w.Header().Set("Cache-Control", "no-store")
 		fmt.Fprint(w, a.page)
 	})
+	mux.HandleFunc("GET /editor", func(w http.ResponseWriter, r *http.Request) {
+		if !local(r) {
+			http.Error(w, "el editor solo se abre en la PC", http.StatusForbidden)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		fmt.Fprint(w, editorPage)
+	})
+	// Los comandos de los botones se ven y se cambian solo desde esta PC.
+	mux.HandleFunc("GET /actions", func(w http.ResponseWriter, r *http.Request) {
+		if !a.owner(r) {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(a.actions.list())
+	})
+	mux.HandleFunc("POST /actions", func(w http.ResponseWriter, r *http.Request) {
+		if !a.owner(r) {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		raw, ok := readBody(w, r)
+		if !ok {
+			return
+		}
+		if err := a.actions.save(raw); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
 	mux.HandleFunc("GET /events", func(w http.ResponseWriter, r *http.Request) {
 		f, ok := w.(http.Flusher)
 		if !ok {
@@ -29,8 +63,9 @@ func webHandler(a *app) http.Handler {
 		w.Header().Set("Cache-Control", "no-store")
 		tick := time.NewTicker(time.Second)
 		defer tick.Stop()
+		sentArt := ""
 		for {
-			b, err := json.Marshal(a.stateFor(a.trusted(r)))
+			b, err := json.Marshal(withArt(a.stateFor(a.trusted(r)), &sentArt))
 			if err != nil {
 				return
 			}
@@ -106,8 +141,8 @@ func webHandler(a *app) http.Handler {
 func onlyKnownHosts(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Sin marcos ajenos: enmarcar el panel permitiría robar toques con sus permisos.
-		w.Header().Set("X-Frame-Options", "DENY")
-		w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
+		w.Header().Set("X-Frame-Options", "SAMEORIGIN")
+		w.Header().Set("Content-Security-Policy", "frame-ancestors 'self'")
 		host := hostname(r.Host)
 		if host != "127.0.0.1" && host != "localhost" && !strings.HasSuffix(host, ".ts.net") {
 			w.WriteHeader(http.StatusForbidden)
@@ -149,4 +184,10 @@ func local(r *http.Request) bool {
 // PC o el usuario de la tailnet indicado en PHONEDESK_LOGIN.
 func (a *app) trusted(r *http.Request) bool {
 	return local(r) || (a.login != "" && r.Header.Get("Tailscale-User-Login") == a.login)
+}
+
+// owner exige además la clave del editor: es lo único que permite ver o definir comandos.
+func (a *app) owner(r *http.Request) bool {
+	got := r.Header.Get("X-Phonedesk-Token")
+	return local(r) && a.token != "" && subtle.ConstantTimeCompare([]byte(got), []byte(a.token)) == 1
 }

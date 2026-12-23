@@ -6,54 +6,102 @@
 <title>phonedesk</title>
 <style>
   @font-face{font-family:Doto;src:url(data:font/ttf;base64,DOTO_BASE64)}
-  :root{--accent:#e5392f;--dim:#8a8a8a;--line:#242424;--card:#0d0d0d;--num:Doto,ui-monospace;--text:ui-monospace,Menlo,monospace}
+  :root{--accent:#e5392f;--dim:#9a9aa0;--card:#111114;--line:#242428;--radius:24px;--num:Doto,ui-monospace;--text:-apple-system,system-ui,sans-serif}
   *{box-sizing:border-box;margin:0;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
-  body{height:100vh;overflow:hidden;background:#000;color:#fff;font:13px var(--text);display:flex;flex-direction:column;gap:6px;
+  body{height:100vh;overflow:hidden;background:#000;color:#f4f4f5;font:13px var(--text);display:flex;flex-direction:column;gap:6px;
     padding:10px max(14px,env(safe-area-inset-right)) 8px max(14px,env(safe-area-inset-left))}
+  #back{position:fixed;inset:-40px;z-index:-1;background-size:cover;background-position:center;opacity:0;transition:opacity .8s}
+  body.back-glow #back{opacity:1;background:radial-gradient(60% 70% at 15% 0%,color-mix(in srgb,var(--accent) 32%,transparent),transparent),
+    radial-gradient(50% 60% at 100% 100%,color-mix(in srgb,var(--accent) 20%,transparent),transparent)}
+  body.back-art #back{opacity:.45;filter:blur(40px) saturate(1.4)}
   #grid{flex:1;min-height:0;display:grid;gap:10px;grid-template:repeat(2,minmax(0,1fr))/repeat(4,minmax(0,1fr));grid-auto-rows:0;grid-auto-flow:row dense}
-  section{position:relative;background:var(--card);border:1px solid var(--line);border-radius:20px;padding:12px 16px;min-width:0;min-height:0;
-    display:flex;flex-direction:column;justify-content:center;gap:7px;overflow:hidden}
-  h2{font-size:11px;font-weight:400;letter-spacing:.14em;color:var(--dim);text-transform:uppercase}
-  .clock{font:64px/1 var(--num);font-variant-numeric:tabular-nums}
+  section{position:relative;background:var(--card);border:1px solid transparent;border-radius:var(--radius);min-width:0;min-height:0;overflow:hidden;container-type:size}
+  .card-outline section{background:#000;border-color:var(--line)}
+  .card-glass section{background:rgba(255,255,255,.07);border-color:rgba(255,255,255,.1);-webkit-backdrop-filter:blur(24px);backdrop-filter:blur(24px)}
+  .in{position:absolute;inset:0;padding:clamp(10px,7cqmin,18px);display:flex;flex-direction:column;justify-content:center;gap:6px;min-height:0}
+  h2{font-size:11px;font-weight:600;letter-spacing:.12em;color:var(--dim);text-transform:uppercase}
+  .num{font-family:var(--num);font-variant-numeric:tabular-nums;line-height:1}
   .dim{color:var(--dim)}
-  .row{display:flex;justify-content:space-between;gap:8px;white-space:nowrap}
-  .row span:first-child,.one{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .bar{height:4px;border-radius:999px;background:var(--line);overflow:hidden;margin:4px 0 6px}
-  .bar i{display:block;height:100%;background:#fff}
-  .alert .bar i{background:var(--accent)}
-  .alert b{color:var(--accent)}
-  .big{font:38px/1.1 var(--num)}
-  .note{font-size:18px;white-space:pre-wrap;overflow:hidden}
-  .keys{display:grid;gap:6px;overflow-y:auto;flex-shrink:1;grid-template-columns:repeat(auto-fit,minmax(64px,1fr))}
-  button{min-height:44px;border:1px solid var(--line);border-radius:12px;background:#000;color:#fff;font:14px var(--text);padding:0 10px}
-  button:active{background:#fff;color:#000}
+  .one{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .row{display:flex;justify-content:space-between;align-items:center;gap:8px;white-space:nowrap}
+  .bar{height:5px;border-radius:999px;background:rgba(255,255,255,.1);overflow:hidden;margin:4px 0 6px}
+  .bar i{display:block;height:100%;border-radius:999px;background:var(--accent);transition:width .6s}
+  .hot b{color:#ff453a}
+  .hot .bar i{background:#ff453a}
+
+  .time{font-size:min(30cqw,48cqh)}
+  .secs{height:3px;border-radius:999px;background:rgba(255,255,255,.08);width:min(100%,62cqw)}
+  .secs i{display:block;height:100%;border-radius:999px;background:var(--accent)}
+  .center{align-items:center;text-align:center}
+  svg{display:block;overflow:visible}
+
+  .agents{display:grid;gap:4px;height:100%;min-height:0;grid-template-columns:repeat(var(--cols),minmax(0,1fr));grid-auto-rows:minmax(0,1fr)}
+  .agent{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:0;text-align:center;gap:2px}
+  .agent svg{flex:1;min-height:0;width:100%}
+  .agent .name{font-weight:600;font-size:12px;max-width:100%}
+  .agent .sub{font-size:10px;color:var(--dim);max-width:100%}
+
+  .media{position:absolute;inset:0;display:flex;gap:clamp(10px,5cqmin,18px);padding:clamp(10px,7cqmin,18px);align-items:center}
+  .wash{position:absolute;inset:-30px;background-size:cover;background-position:center;filter:blur(28px) saturate(1.5) brightness(.42)}
+  .cover{position:relative;height:100%;aspect-ratio:1;border-radius:calc(var(--radius) * .6);background:rgba(255,255,255,.08) center/cover;
+    display:grid;place-items:center;font-size:28px;color:var(--dim);flex:none;box-shadow:0 8px 28px rgba(0,0,0,.5)}
+  .meta{position:relative;flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center;gap:4px;height:100%}
+  .song{font-size:clamp(13px,11cqh,24px);font-weight:700}
+  .prog{padding:6px 0;cursor:pointer}
+  .prog .bar{margin:0}
+  .prog .bar i{background:#fff;transition:none}
+  .times{font-size:10px;color:var(--dim);font-variant-numeric:tabular-nums}
+  .transport{display:flex;gap:8px;justify-content:center;align-items:center}
+  .transport button{min-height:40px;width:52px;padding:0;border-radius:999px;background:rgba(255,255,255,.1);border:0}
+  .transport button.play{width:64px;background:var(--accent);color:#fff}
+  @container (max-aspect-ratio: 3/2){
+    .media{flex-direction:column;text-align:center}
+    .cover{height:auto;width:auto;flex:1;min-height:0;align-self:center}
+    .meta{flex:none;height:auto;width:100%}
+    .times{display:none}
+  }
+  @container (max-height: 130px){ .media .times,.media .by{display:none} }
+
+  .keys{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(64px,1fr));overflow-y:auto;flex-shrink:1}
+  button{min-height:44px;border:1px solid var(--line);border-radius:14px;background:#1b1b1f;color:#f4f4f5;font:600 13px var(--text);padding:0 10px}
+  button:active{background:var(--accent);color:#fff}
+  input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:30px;border-radius:999px;background:rgba(255,255,255,.1);overflow:hidden}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;height:30px;border-radius:999px;background:#fff;box-shadow:-410px 0 0 395px var(--accent)}
+  .note{font-size:clamp(15px,12cqmin,30px);font-weight:600;white-space:pre-wrap;overflow:hidden}
+  .big{font-size:min(30cqw,34cqh)}
+  .month{display:grid;grid-template-columns:repeat(7,1fr);text-align:center;font-size:min(3.6cqw,7cqh,13px);row-gap:1px}
+  .month b{color:var(--dim);font-weight:600}
+  .month .today{background:var(--accent);border-radius:999px;color:#fff;font-weight:700}
   iframe{position:absolute;left:0;right:0;bottom:0;width:100%;height:calc(100% - 26px);border:0;background:#000}
-  .grip{position:absolute;top:6px;left:0;right:0;text-align:center}
+  .grip{position:absolute;top:8px;left:0;right:0;text-align:center}
+
   #foot{display:flex;justify-content:center;align-items:center;gap:6px;min-height:8px}
-  #foot i{width:6px;height:6px;border-radius:999px;background:#3a3a3a}
-  #foot i.now{background:#fff}
+  #foot i{width:6px;height:6px;border-radius:999px;background:#3a3a3e;transition:width .25s}
+  #foot i.now{background:#f4f4f5;width:18px}
   #foot i.off{background:var(--accent)}
   #bar{display:none;justify-content:center;gap:8px}
   .editing #bar{display:flex}
   .editing #foot{display:none}
-  .editing section{border-color:#666;border-style:dashed}
+  .editing section{border:1px dashed #777}
   .editing section::after{content:'';position:absolute;inset:0;z-index:2}
-  .editing section.sel{border-color:var(--accent)}
+  .editing section.sel{border:2px solid var(--accent)}
   #notice{position:fixed;z-index:8;top:4px;left:50%;transform:translateX(-50%);background:var(--accent);border-radius:999px;padding:2px 12px}
   #notice:empty{display:none}
   body.paneled{padding-right:274px}
   .paneled #bar{flex-wrap:wrap}
-  #panel{position:fixed;z-index:5;top:0;right:0;bottom:0;width:260px;background:#111;border-left:1px solid var(--line);display:none;
+  #panel{position:fixed;z-index:5;top:0;right:0;bottom:0;width:260px;background:#17171a;border-left:1px solid var(--line);display:none;
     flex-direction:column;gap:8px;padding:14px max(14px,env(safe-area-inset-right)) 14px 14px;overflow-y:auto;-webkit-overflow-scrolling:touch}
   #panel.open{display:flex}
+  #panel>*{flex-shrink:0}
   .pair{display:flex;gap:8px}
   .pair>*{flex:1}
-  .on{border-color:var(--accent)}
-  #ask{position:fixed;z-index:9;left:0;right:0;top:0;display:none;gap:8px;background:#111;border-bottom:1px solid var(--line);
+  button.on{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 30%,#000)}
+  #ask{position:fixed;z-index:9;left:0;right:0;top:0;display:none;gap:8px;background:#17171a;border-bottom:1px solid var(--line);
     padding:10px max(14px,env(safe-area-inset-right)) 10px max(14px,env(safe-area-inset-left))}
   #ask.open{display:flex}
   #ask textarea{flex:1;min-width:0;resize:none;background:#000;color:#fff;border:1px solid #444;border-radius:12px;padding:8px 12px;font:16px var(--text);-webkit-user-select:text;user-select:text}
 </style>
+<div id="back"></div>
 <main id="grid"></main>
 <div id="notice"></div>
 <div id="foot"></div>
@@ -68,11 +116,17 @@
   // Por cable el HTML llega como about:blank; por IP se carga con http(s).
   const native = location.protocol.startsWith('http') ? null : window.webkit?.messageHandlers?.phonedesk;
   const KEY = 'CABLE_KEY';
-  const TYPES = {clock: 'Reloj', system: 'Sistema', music: 'Música', buttons: 'Botones', note: 'Nota', web: 'Página web', data: 'Dato propio'};
+  // En el editor de la PC el panel va enmarcado con ?page=N para mostrar la página que se edita.
+  const forced = Number(new URLSearchParams(location.search).get('page') ?? NaN);
+  const TYPES = {clock: 'Reloj', ai: 'Consumo de IA', music: 'Música', system: 'Sistema', buttons: 'Botones',
+                 calendar: 'Calendario', timer: 'Temporizador', note: 'Nota', web: 'Página web', data: 'Dato propio'};
+  const STYLES = {clock: [['digital', 'digital'], ['analog', 'agujas']], system: [['bars', 'barras'], ['rings', 'anillos']]};
   const SIZES = [[1, 1], [2, 1], [1, 2], [2, 2], [4, 1], [4, 2]];
+  const COLORS = ['#e5392f', '#ff9f0a', '#ffd60a', '#30d158', '#64d2ff', '#0a84ff', '#bf5af2', '#ff375f', '#ffffff'];
 
   let state = null, config = null, shown = '', page = 0, editing = false, selected = -1, savedAt = 0, lastData = 0;
   let updaters = [];
+  const arts = new Map(), timers = new Map();
 
   // Todo texto externo entra con textContent: nunca se interpreta como HTML.
   const el = (tag, cls, text) => {
@@ -87,22 +141,54 @@
     b.onclick = onclick;
     return b;
   };
-  const meter = (label, value, pct, alert) => {
-    const box = el('div', alert ? 'alert' : '');
+  const svg = (tag, attrs, ...kids) => {
+    const n = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+    n.append(...kids);
+    return n;
+  };
+  const clamp = v => Math.max(0, Math.min(100, Number(v) || 0));
+  const meter = (label, value, pct, hot) => {
+    const box = el('div', hot ? 'hot' : '');
     const row = el('div', 'row'), bar = el('div', 'bar'), fill = el('i');
-    row.append(el('span', '', label), el('b', '', value));
-    fill.style.width = Math.max(0, Math.min(100, Number(pct) || 0)) + '%';
+    row.append(el('span', 'one', label), el('b', '', value));
+    fill.style.width = clamp(pct) + '%';
     bar.append(fill);
     box.append(row, bar);
     return box;
   };
+  // Anillos concéntricos estilo actividad: el primero por fuera.
+  const rings = (values, center) => {
+    const root = svg('svg', {viewBox: '0 0 100 100'});
+    values.slice(0, 2).forEach((v, i) => {
+      const r = 45 - i * 11, len = 2 * Math.PI * r;
+      const color = v >= 90 ? '#ff453a' : 'var(--accent)';
+      const base = {cx: 50, cy: 50, r, fill: 'none', 'stroke-width': 8.5};
+      root.append(svg('circle', {...base, stroke: 'rgba(255,255,255,.1)'}));
+      // En cero no se dibuja el arco: el extremo redondeado dejaría un punto.
+      if (clamp(v) >= 1) root.append(svg('circle', {...base, stroke: color, opacity: i ? .55 : 1, 'stroke-linecap': 'round', transform: 'rotate(-90 50 50)',
+                       'stroke-dasharray': `${len * clamp(v) / 100} ${len}`}));
+    });
+    const label = svg('text', {x: 50, y: 50, 'text-anchor': 'middle', 'dominant-baseline': 'central', fill: '#fff',
+                               'font-size': 17, 'font-weight': 700, style: 'font-family:var(--num)'});
+    label.textContent = center;
+    root.append(label);
+    return root;
+  };
+  const until = reset => {
+    const s = (reset - Date.now()) / 1000;
+    if (!reset || s <= 0) return '';
+    const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+    return d ? `${d} d ${h} h` : h ? `${h} h ${m} min` : `${m} min`;
+  };
+  const clockText = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
   function send(message) {
     if (native) return native.postMessage(KEY + '|' + message);
     const isConfig = message.startsWith('cfg:');
-    fetch(isConfig ? 'config' : 'action/' + message,
+    fetch(isConfig ? 'config' : 'action/' + encodeURIComponent(message),
       {method: 'POST', headers: {'X-Phonedesk': '1'}, body: isConfig ? message.slice(4) : undefined})
-      .then(r => { if (!r.ok) notice(r.status === 403 ? 'sin permiso: hacelo por cable' : 'no se guardó'); })
+      .then(r => { if (!r.ok) notice(r.status === 403 ? 'sin permiso: hacelo por cable' : 'no se pudo'); })
       .catch(() => notice('sin conexión con la PC'));
   }
 
@@ -111,55 +197,183 @@
     setTimeout(() => $('notice').textContent = '', 4000);
   }
 
+  const inner = (box, cls) => {
+    const n = el('div', 'in' + (cls ? ' ' + cls : ''));
+    box.append(n);
+    return n;
+  };
+
   // Cada widget arma su contenido una vez y devuelve cómo refrescarlo.
   const WIDGETS = {
-    clock(box) {
-      const time = el('div', 'clock'), date = el('div', 'dim');
-      box.append(time, date);
+    clock(box, w) {
+      const host = inner(box, 'center');
+      const date = el('div', 'dim');
+      const long = () => new Date().toLocaleDateString('es', {weekday: 'long', day: 'numeric', month: 'long'});
+      if (w.style === 'analog') {
+        const face = svg('svg', {viewBox: '-50 -50 100 100'});
+        face.style.cssText = 'flex:1;min-height:0;width:100%';
+        for (let i = 0; i < 60; i++) face.append(svg('line', {x1: 0, y1: -47, x2: 0, y2: i % 5 ? -45 : -41,
+          stroke: i % 5 ? '#44444a' : '#d0d0d4', 'stroke-width': i % 5 ? .8 : 1.6, transform: `rotate(${i * 6})`}));
+        const hand = (length, width, color) => svg('line', {x1: 0, y1: 5, x2: 0, y2: -length, stroke: color, 'stroke-width': width, 'stroke-linecap': 'round'});
+        const h = hand(24, 4, '#fff'), m = hand(36, 2.6, '#fff'), s = hand(40, 1, 'var(--accent)');
+        face.append(h, m, s, svg('circle', {r: 2.4, fill: 'var(--accent)'}));
+        host.append(face, date);
+        return () => {
+          const t = new Date();
+          h.setAttribute('transform', `rotate(${(t.getHours() % 12) * 30 + t.getMinutes() / 2})`);
+          m.setAttribute('transform', `rotate(${t.getMinutes() * 6})`);
+          s.setAttribute('transform', `rotate(${t.getSeconds() * 6})`);
+          date.textContent = long();
+        };
+      }
+      const time = el('div', 'num time'), secs = el('div', 'secs'), fill = el('i');
+      secs.append(fill);
+      host.append(time, secs, date);
       return () => {
-        const now = new Date();
-        time.textContent = now.toLocaleTimeString('es', {hour: '2-digit', minute: '2-digit', hour12: false});
-        date.textContent = now.toLocaleDateString('es', {weekday: 'long', day: 'numeric', month: 'long'});
+        const t = new Date();
+        time.textContent = t.toLocaleTimeString('es', {hour: '2-digit', minute: '2-digit', hour12: false});
+        fill.style.width = t.getSeconds() / 59 * 100 + '%';
+        date.textContent = long();
       };
     },
-    system(box) {
-      const body = el('div');
-      box.append(el('h2', '', 'Sistema'), body);
+    ai(box, w) {
+      const host = inner(box), grid = el('div', 'agents');
+      host.append(grid);
+      let last = '';
       return () => {
-        const s = state.system;
-        const rows = [meter('CPU', s.cpu + '%', s.cpu, s.cpu > 85), meter('RAM', s.ram + '%', s.ram, s.ram > 90)];
-        if (s.temp > 0) rows.push(meter('Temp', s.temp + '°', s.temp, s.temp > 90));
-        if (s.battery >= 0) rows.push(meter('Batería', s.battery + '%', s.battery, s.battery < 20));
-        body.replaceChildren(...rows);
+        const all = Object.entries(state.data ?? {}).filter(([, d]) => Array.isArray(d?.bars)).map(([k]) => k).sort();
+        const keys = (w.keys?.length ? w.keys : all).slice(0, w.w * w.h * 2);
+        const stamp = JSON.stringify([keys.map(k => state.data?.[k]), Math.floor(Date.now() / 60000)]);
+        if (stamp === last) return;
+        last = stamp;
+        const cols = w.h === 1 ? keys.length : Math.ceil(keys.length / 2);
+        grid.style.setProperty('--cols', Math.max(1, cols));
+        if (!keys.length) return grid.replaceChildren(el('div', 'dim', 'sin agentes'));
+        grid.replaceChildren(...keys.map(key => {
+          const d = state.data?.[key], bars = (d?.bars ?? []).filter(Boolean);
+          const cell = el('div', 'agent');
+          cell.append(rings(bars.length ? bars.map(b => b.percent) : [0], bars.length ? Math.round(bars[0].percent) + '%' : '—'),
+                      el('div', 'name one', d?.title ?? key));
+          const week = bars[1] ? `sem ${Math.round(bars[1].percent)}%` : '';
+          cell.append(el('div', 'sub one', d?.note || [week, until(bars[0]?.reset)].filter(Boolean).join(' · ') || (d ? '' : 'sin datos')));
+          return cell;
+        }));
       };
     },
     music(box) {
-      const title = el('div', 'one'), artist = el('div', 'one dim'), keys = el('div', 'keys');
-      title.style.fontSize = '15px';
-      for (const [icon, id] of [['⏮︎', 'prev'], ['⏯︎', 'play'], ['⏭︎', 'next']]) keys.append(btn(icon, () => send(id)));
-      box.append(title, artist, keys);
+      const wash = el('div', 'wash'), media = el('div', 'media'), cover = el('div', 'cover', '♪'), meta = el('div', 'meta');
+      const song = el('div', 'song one'), by = el('div', 'by dim one');
+      const prog = el('div', 'prog'), bar = el('div', 'bar'), fill = el('i'), times = el('div', 'times row');
+      const now = el('span'), end = el('span');
+      bar.append(fill);
+      prog.append(bar);
+      times.append(now, end);
+      const keys = el('div', 'transport'), play = btn('▶︎', () => send('play'), 'play');
+      keys.append(btn('⏮︎', () => send('prev')), play, btn('⏭︎', () => send('next')));
+      meta.append(song, by, prog, times, keys);
+      media.append(cover, meta);
+      box.append(wash, media);
+      prog.onclick = e => {
+        if (editing || !state.music?.length) return;
+        const r = bar.getBoundingClientRect();
+        send('seek:' + Math.round(clamp((e.clientX - r.left) / r.width * 100)));
+      };
       return () => {
-        title.textContent = state.music?.title ?? 'Nada sonando';
-        artist.textContent = state.music?.artist ?? '';
+        const m = state.music, src = m ? arts.get(m.artId) : null;
+        const image = src ? `url("${src.replace(/["\\\n]/g, '')}")` : '';
+        if (cover.style.backgroundImage !== image) {
+          cover.style.backgroundImage = wash.style.backgroundImage = image;
+          cover.textContent = image ? '' : '♪';
+        }
+        song.textContent = m?.title ?? 'Nada sonando';
+        by.textContent = [m?.artist, m?.album].filter(Boolean).join(' · ');
+        play.textContent = m?.status === 'Playing' ? '⏸︎' : '▶︎';
+        // Entre dato y dato el progreso avanza solo mientras suena.
+        const at = m ? Math.min(m.length || Infinity, m.position + (m.status === 'Playing' ? (Date.now() - lastData) / 1000 : 0)) : 0;
+        fill.style.width = m?.length ? at / m.length * 100 + '%' : '0';
+        now.textContent = m ? clockText(at) : '';
+        end.textContent = m?.length ? clockText(m.length) : '';
+      };
+    },
+    system(box, w) {
+      const host = inner(box);
+      if (w.style !== 'rings') host.append(el('h2', '', 'Sistema'));
+      const body = el('div', w.style === 'rings' ? 'agents' : '');
+      host.append(body);
+      return () => {
+        const s = state.system;
+        const rows = [['CPU', s.cpu, '%', s.cpu > 85], ['RAM', s.ram, '%', s.ram > 90]];
+        if (s.temp > 0) rows.push(['Temp', s.temp, '°', s.temp > 90]);
+        if (s.battery >= 0) rows.push(['Batería', s.battery, '%', s.battery < 20]);
+        if (w.style !== 'rings') return body.replaceChildren(...rows.map(([n, v, u, hot]) => meter(n, v + u, v, hot)));
+        body.style.setProperty('--cols', w.h === 1 && w.w > 1 ? rows.length : 2);
+        body.replaceChildren(...rows.map(([n, v, u]) => {
+          const cell = el('div', 'agent');
+          cell.append(rings([v], v + u), el('div', 'sub one', n));
+          return cell;
+        }));
       };
     },
     buttons(box) {
-      const keys = el('div', 'keys');
-      let last = '';
-      box.append(keys);
+      const host = inner(box), slide = el('input'), keys = el('div', 'keys');
+      slide.type = 'range';
+      slide.min = 0;
+      slide.max = 100;
+      let dragging = false, last = '';
+      slide.oninput = () => dragging = true;
+      slide.onchange = () => { dragging = false; send('vol:' + slide.value); };
+      host.append(slide, keys);
       return () => {
-        const list = [{id: 'vol-down', label: 'vol −'}, {id: 'vol-up', label: 'vol +'}, {id: 'mute', label: 'mute'}, ...state.buttons];
+        if (!dragging && state.volume) slide.value = state.volume.percent;
+        slide.style.opacity = state.volume?.muted ? .4 : 1;
+        const list = [{id: 'mute', label: state.volume?.muted ? '🔇 mute' : 'mute'}, ...state.buttons];
         if (JSON.stringify(list) === last) return;
         last = JSON.stringify(list);
         keys.replaceChildren(...list.map(a => btn(a.label || a.id, () => send(a.id))));
       };
     },
+    calendar(box) {
+      const host = inner(box);
+      let day = '';
+      return () => {
+        const t = new Date();
+        if (t.toDateString() === day) return;
+        day = t.toDateString();
+        const month = el('div', 'month');
+        for (const d of 'LMMJVSD') month.append(el('b', '', d));
+        const first = (new Date(t.getFullYear(), t.getMonth(), 1).getDay() + 6) % 7;
+        for (let i = 0; i < first; i++) month.append(el('span'));
+        const days = new Date(t.getFullYear(), t.getMonth() + 1, 0).getDate();
+        for (let d = 1; d <= days; d++) month.append(el('span', d === t.getDate() ? 'today' : '', d));
+        host.replaceChildren(el('h2', '', t.toLocaleDateString('es', {month: 'long', year: 'numeric'})), month);
+      };
+    },
+    timer(box, w, index) {
+      const id = page + ':' + widgets().slice(0, index).filter(o => o.type === 'timer').length;
+      const t = timers.get(id) ?? {left: 1500, end: 0};
+      timers.set(id, t);
+      const host = inner(box, 'center'), time = el('div', 'num big'), keys = el('div', 'pair');
+      const set = minutes => () => { t.left = minutes * 60; t.end = 0; refresh(); };
+      const go = btn('▶︎', () => {
+        if (t.end) { t.left = Math.max(0, (t.end - Date.now()) / 1000); t.end = 0; }
+        else if (t.left > 0) t.end = Date.now() + t.left * 1000;
+        refresh();
+      });
+      keys.append(btn('5', set(5)), go, btn('25', set(25)));
+      host.append(time, keys);
+      return () => {
+        const left = t.end ? Math.max(0, (t.end - Date.now()) / 1000) : t.left;
+        time.textContent = clockText(Math.ceil(left));
+        go.textContent = t.end && left ? '⏸︎' : '▶︎';
+        box.style.background = t.end && !left ? 'var(--accent)' : '';
+      };
+    },
     note(box, w) {
-      box.append(el('div', w.text ? 'note' : 'note dim', w.text || 'Nota vacía'));
+      inner(box).append(el('div', w.text ? 'note' : 'note dim', w.text || 'Nota vacía'));
     },
     web(box, w) {
       let host;
-      try { host = new URL(w.url).host; } catch { return void box.append(el('div', 'dim', 'Web sin dirección válida')); }
+      try { host = new URL(w.url).host; } catch { return void inner(box).append(el('div', 'dim', 'Web sin dirección válida')); }
       const frame = el('iframe');
       frame.sandbox = 'allow-scripts allow-same-origin allow-forms';
       frame.referrerPolicy = 'no-referrer';
@@ -168,19 +382,19 @@
       box.append(el('h2', 'grip', host), frame);
     },
     data(box, w) {
-      const title = el('h2', '', w.key || 'Dato'), body = el('div');
-      box.append(title, body);
+      const host = inner(box), title = el('h2', '', w.key || 'Dato'), body = el('div');
+      host.append(title, body);
       return () => {
         const d = state.data?.[w.key];
         if (!d) return void body.replaceChildren(el('div', 'dim', w.key ? 'sin datos' : 'elegí una clave'));
         title.textContent = d.title ?? w.key;
         const parts = [];
-        if (d.value !== undefined) parts.push(el('div', 'big', `${d.value}${d.unit ?? ''}`));
+        if (d.value !== undefined) parts.push(el('div', 'num big', `${d.value}${d.unit ?? ''}`));
         if (d.sub) parts.push(el('div', 'dim', d.sub));
         for (const b of Array.isArray(d.bars) ? d.bars.filter(Boolean).slice(0, 4) : [])
-          parts.push(meter(b.label, Math.round(b.percent) + '%', b.percent, b.percent >= 85));
+          parts.push(meter(b.label, Math.round(b.percent) + '%', b.percent, b.percent >= 90));
         body.replaceChildren(...parts);
-        box.classList.toggle('alert', !!d.level && d.level !== 'ok');
+        box.classList.toggle('hot', !!d.level && d.level !== 'ok');
       };
     },
   };
@@ -188,18 +402,21 @@
   const widgets = () => config.pages[page].widgets;
 
   function draw() {
-    page = Math.min(page, config.pages.length - 1);
+    page = Math.max(0, Math.min(Number.isNaN(forced) ? page : forced, config.pages.length - 1));
     shown = JSON.stringify([config, page]);
     const root = document.documentElement.style;
     root.setProperty('--accent', config.accent);
-    root.setProperty('--num', {dots: 'Doto,ui-monospace', mono: 'ui-monospace,Menlo', system: '-apple-system,system-ui'}[config.font]);
-    root.setProperty('--text', config.font === 'system' ? '-apple-system,system-ui' : 'ui-monospace,Menlo,monospace');
+    root.setProperty('--num', {dots: 'Doto,ui-monospace', mono: 'ui-monospace,Menlo,monospace', system: '-apple-system,system-ui'}[config.font]);
+    root.setProperty('--radius', {round: '24px', soft: '14px', square: '4px'}[config.radius || 'round']);
+    document.body.className = [`card-${config.card || 'filled'}`, `back-${config.back || 'black'}`, editing ? 'editing' : '',
+                               $('panel').classList.contains('open') ? 'paneled' : ''].join(' ');
     updaters = [];
     $('grid').replaceChildren(...widgets().map((w, i) => {
       const box = el('section', i === selected ? 'sel' : '');
       box.style.gridColumn = 'span ' + w.w;
       box.style.gridRow = 'span ' + w.h;
-      const update = WIDGETS[w.type](box, w);
+      if (w.color) box.style.setProperty('--accent', w.color);
+      const update = WIDGETS[w.type](box, w, i);
       if (update) updaters.push(update);
       box.onclick = () => { if (editing) select(i); };
       return box;
@@ -209,8 +426,10 @@
 
   function refresh() {
     if (state) for (const update of updaters) update();
+    const art = config.back === 'art' && state?.music ? arts.get(state.music.artId) : null;
+    $('back').style.backgroundImage = art ? `url("${art.replace(/["\\\n]/g, '')}")` : '';
     const dots = config.pages.map((_, i) => el('i', i === page ? 'now' : ''));
-    if (Date.now() - lastData > 3500) dots.forEach(d => d.className = 'off');
+    if (Date.now() - lastData > 3500) dots.forEach(d => d.classList.add('off'));
     $('foot').replaceChildren(...dots);
   }
 
@@ -233,14 +452,32 @@
     });
   }
 
+  const swatches = (current, choose, withDefault) => {
+    const box = el('div', 'keys');
+    if (withDefault) box.append(btn('tema', () => choose(''), current ? '' : 'on'));
+    for (const c of COLORS) {
+      const b = btn('●', () => choose(c), current === c ? 'on' : '');
+      b.style.color = c;
+      box.append(b);
+    }
+    return box;
+  };
+  const choices = (options, current, choose) => {
+    const box = el('div', 'keys');
+    for (const [id, name] of options) box.append(btn(name, () => choose(id), current === id ? 'on' : ''));
+    return box;
+  };
+
   function select(i) {
     selected = i;
+    open_([]);
     draw();
     const w = widgets()[i];
+    const change = f => { f(); save(); select(i); };
     const sizes = el('div', 'keys');
     for (const [cw, ch] of SIZES) {
       if (!fits(widgets().map((o, k) => k === i ? {w: cw, h: ch} : o))) continue;
-      sizes.append(btn(`${cw}×${ch}`, () => { w.w = cw; w.h = ch; save(); select(i); }, w.w === cw && w.h === ch ? 'on' : ''));
+      sizes.append(btn(`${cw}×${ch}`, () => change(() => { w.w = cw; w.h = ch; }), w.w === cw && w.h === ch ? 'on' : ''));
     }
     const move = step => () => {
       const j = i + step;
@@ -256,24 +493,33 @@
     const order = el('div', 'pair');
     order.append(btn('← antes', move(-1)), btn('después →', move(1)));
     const items = [el('h2', '', TYPES[w.type]), sizes, order];
+    if (STYLES[w.type]) items.push(el('h2', '', 'Forma'),
+      choices(STYLES[w.type], w.style || STYLES[w.type][0][0], v => change(() => w.style = v)));
+    const keys = Object.keys(state?.data ?? {}).sort();
+    if (w.type === 'ai') {
+      const chosen = w.keys ?? [];
+      items.push(el('h2', '', 'Agentes (vacío = todos)'), choices(keys.map(k => [k, k]), null, k => change(() =>
+        w.keys = chosen.includes(k) ? chosen.filter(x => x !== k) : [...chosen, k].slice(0, 8))));
+      [...items.at(-1).children].forEach(b => b.classList.toggle('on', chosen.includes(b.textContent)));
+    }
     const field = {note: ['text', 'editar texto', 'Texto de la nota'], web: ['url', 'editar dirección', 'https://…'],
                    data: ['key', 'editar clave', 'Clave del dato']}[w.type];
     if (field) items.push(btn(field[1], () => ask(w[field[0]] ?? '', field[2], value => {
       if (field[0] === 'url' && value && !value.startsWith('https://')) value = 'https://' + value.replace(/^https?:\/*/i, '');
       if (field[0] === 'key') value = value.replace(/[^\w-]/g, '').slice(0, 40);
-      w[field[0]] = value;
-      save();
-      select(i);
+      change(() => w[field[0]] = value);
     })));
-    if (w.type === 'data') for (const key of Object.keys(state?.data ?? {}).sort())
-      items.push(btn(key, () => { w.key = key; save(); select(i); }, w.key === key ? 'on' : ''));
-    items.push(btn('quitar', () => { widgets().splice(i, 1); close(); save(); }),
+    if (w.type === 'data') items.push(choices(keys.map(k => [k, k]), w.key, k => change(() => w.key = k)));
+    items.push(el('h2', '', 'Color'), swatches(w.color ?? '', c => change(() => w.color = c), true),
+               btn('quitar', () => { widgets().splice(i, 1); close(); save(); }),
                btn('cerrar', () => { close(); draw(); }));
     open_(items);
   }
 
   function open_(items) {
+    const scroll = $('panel').scrollTop;
     $('panel').replaceChildren(...items);
+    $('panel').scrollTop = scroll;
     $('panel').classList.add('open');
     document.body.classList.add('paneled');
   }
@@ -302,7 +548,8 @@
   $('add').onclick = () => {
     if (!fits([...widgets(), {w: 1, h: 1}])) return open_([el('div', '', 'Página llena: agregá otra o quitá un widget.'), btn('cerrar', close)]);
     open_([el('h2', '', 'Agregar'), ...Object.entries(TYPES).map(([type, name]) => btn(name, () => {
-      widgets().push({type, w: 1, h: 1});
+      const wide = {w: 2, h: 1, type}, small = {w: 1, h: 1, type};
+      widgets().push(['ai', 'music'].includes(type) && fits([...widgets(), wide]) ? wide : small);
       save();
       select(widgets().length - 1);
     })), btn('cerrar', close)]);
@@ -330,31 +577,27 @@
     save();
   };
   $('look').onclick = function look() {
-    close();
-    const colors = el('div', 'keys');
-    for (const c of ['#e5392f', '#ff9f0a', '#30d158', '#0a84ff', '#bf5af2', '#ffffff']) {
-      const b = btn('●', () => { config.accent = c; save(); look(); }, config.accent === c ? 'on' : '');
-      b.style.color = c;
-      colors.append(b);
-    }
-    const fonts = [['dots', 'puntos'], ['mono', 'mono'], ['system', 'sistema']].map(([id, name]) =>
-      btn(name, () => { config.font = id; save(); look(); }, config.font === id ? 'on' : ''));
-    open_([el('h2', '', 'Color'), colors, el('h2', '', 'Letra'), ...fonts, btn('cerrar', close)]);
+    const set = (field, value) => { config[field] = value; save(); look(); };
+    open_([
+      el('h2', '', 'Color'), swatches(config.accent, c => set('accent', c)),
+      el('h2', '', 'Números'), choices([['dots', 'puntos'], ['mono', 'mono'], ['system', 'sistema']], config.font, v => set('font', v)),
+      el('h2', '', 'Fichas'), choices([['filled', 'llenas'], ['outline', 'borde'], ['glass', 'cristal']], config.card || 'filled', v => set('card', v)),
+      el('h2', '', 'Esquinas'), choices([['round', 'redondas'], ['soft', 'suaves'], ['square', 'rectas']], config.radius || 'round', v => set('radius', v)),
+      el('h2', '', 'Fondo'), choices([['black', 'negro'], ['glow', 'brillo'], ['art', 'carátula']], config.back || 'black', v => set('back', v)),
+      btn('cerrar', close)]);
   };
   $('done').onclick = () => setEditing(false);
 
   function setEditing(on) {
     editing = on;
-    document.body.classList.toggle('editing', on);
     close();
-    hideAsk();
     if (config) draw();
   }
 
   // Deslizar cambia de página; mantener pulsado entra a editar.
   let start = null, hold = 0;
   document.addEventListener('touchstart', e => {
-    if (e.target.closest('#panel,#bar,#ask,button')) return;
+    if (e.target.closest('#panel,#bar,#ask,button,input,.prog')) return;
     start = {x: e.touches[0].clientX, y: e.touches[0].clientY};
     clearTimeout(hold);
     if (!editing) hold = setTimeout(() => { start = null; if (config) setEditing(true); }, 600);
@@ -382,8 +625,17 @@
     data(d) {
       lastData = Date.now();
       state = d;
+      if (d.art && d.music) {
+        if (arts.size > 20) arts.clear();
+        arts.set(d.music.artId, d.art);
+      }
       // Tras guardar se da un margen para que la PC devuelva el diseño nuevo.
-      if (!config || (!editing && Date.now() - savedAt > 3000)) config = d.config;
+      if (!config || Date.now() - savedAt > 3000) {
+        // Si cambió desde la PC mientras se editaba, se cierra el panel: sus índices ya no valen.
+        const changed = config && JSON.stringify(config) !== JSON.stringify(d.config);
+        config = d.config;
+        if (changed && editing) close();
+      }
       if (shown !== JSON.stringify([config, page])) draw();
       else refresh();
     }

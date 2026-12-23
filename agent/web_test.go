@@ -160,7 +160,63 @@ func TestUntrustedViewAndHeaders(t *testing.T) {
 	}
 	res := httptest.NewRecorder()
 	webHandler(a).ServeHTTP(res, httptest.NewRequest(http.MethodGet, "http://localhost/", nil))
-	if res.Header().Get("X-Frame-Options") != "DENY" {
+	if res.Header().Get("X-Frame-Options") != "SAMEORIGIN" {
 		t.Error("falta X-Frame-Options")
+	}
+}
+
+func TestEditorAndActionsAreLocalOnly(t *testing.T) {
+	a := testApp(t)
+	a.login = "yo@example.com"
+	a.actions = &runner{path: filepath.Join(t.TempDir(), "actions.json")}
+	h := webHandler(a)
+	for _, path := range []string{"/editor", "/actions"} {
+		req := httptest.NewRequest(http.MethodGet, "http://pc.tail.ts.net"+path, nil)
+		req.Header.Set("Tailscale-User-Login", a.login)
+		req.Header.Set("X-Forwarded-For", "100.0.0.1")
+		res := httptest.NewRecorder()
+		h.ServeHTTP(res, req)
+		if res.Code != http.StatusForbidden {
+			t.Errorf("%s remoto: %d", path, res.Code)
+		}
+	}
+	if err := a.actions.save([]byte(`{"play":{"label":"x","argv":["id"]}}`)); err == nil {
+		t.Error("se pudo pisar un control de fábrica")
+	}
+	if err := a.actions.save([]byte(`{"hola":{"label":"Hola","argv":["true"]}}`)); err != nil || len(a.actions.buttons()) != 1 {
+		t.Fatalf("no guardó: %v", err)
+	}
+}
+
+func TestSliderAndArt(t *testing.T) {
+	for _, bad := range []string{"vol:101", "vol:-1", "vol:5;id", "rm:1", "vol"} {
+		if _, ok := slider(bad); ok {
+			t.Errorf("aceptado %q", bad)
+		}
+	}
+	if a, ok := slider("vol:40"); !ok || a.Argv[2] != "40" {
+		t.Error("vol:40")
+	}
+	secret := filepath.Join(t.TempDir(), "secreto")
+	os.WriteFile(secret, []byte("clave privada"), 0o600)
+	if artSource("file://"+secret) != "" || artSource("http://x/y.png") != "" || artSource("file:///dev/zero") != "" {
+		t.Error("carátula que no es imagen aceptada")
+	}
+}
+
+func TestActionsNeedToken(t *testing.T) {
+	a := testApp(t)
+	a.token = "clave-de-prueba-muy-larga"
+	a.actions = &runner{path: filepath.Join(t.TempDir(), "actions.json")}
+	h := webHandler(a)
+	for token, want := range map[string]int{"": http.StatusForbidden, "otra": http.StatusForbidden, a.token: http.StatusNoContent} {
+		req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1/actions", strings.NewReader(`{"x":{"label":"x","argv":["true"]}}`))
+		req.Header.Set("X-Phonedesk", "1")
+		req.Header.Set("X-Phonedesk-Token", token)
+		res := httptest.NewRecorder()
+		h.ServeHTTP(res, req)
+		if res.Code != want {
+			t.Errorf("%q: %d", token, res.Code)
+		}
 	}
 }

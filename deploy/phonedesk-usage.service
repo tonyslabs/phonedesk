@@ -1,0 +1,10 @@
+[Unit]
+Description=Consumo de IA y flota para phonedesk
+
+[Service]
+Environment=PATH=%h/.local/bin:%h/.local/share/node/bin:/usr/bin:/bin
+ExecStart=%h/.local/bin/phonedesk-usage
+Restart=on-failure
+
+[Install]
+WantedBy=default.target

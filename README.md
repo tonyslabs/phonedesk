@@ -26,6 +26,9 @@ diseño y usar los botones propios por IP exige que `PHONEDESK_LOGIN` sea tu usu
 Tailscale (por cable siempre se puede).
 
 ## Personalizar
+- Editor web en la PC: `phonedesk-agent editor` (lo abre con su clave) o `http://127.0.0.1:7421/editor`
+  (sin clave edita el diseño, no los botones).
+- Consumo de IA: `examples/usage_source.py`, como servicio `phonedesk-usage`.
 - El diseño se edita en el teléfono (mantener pulsado) y vive en `~/.config/phonedesk/config.json`.
 - Botones propios, solo desde la PC, en `~/.config/phonedesk/actions.json` (se lee al arrancar):
   `{"term": {"label": "terminal", "argv": ["x-terminal-emulator"]}}`

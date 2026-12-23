@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -20,15 +19,10 @@ type system struct {
 	Battery int    `json:"battery"`
 }
 
-type track struct {
-	Status string `json:"status"`
-	Title  string `json:"title"`
-	Artist string `json:"artist"`
-}
-
 type snapshot struct {
 	System system                     `json:"system"`
 	Music  *track                     `json:"music"`
+	Volume *volume                    `json:"volume"`
 	Data   map[string]json.RawMessage `json:"data"`
 }
 
@@ -96,8 +90,8 @@ func (c *collector) run(ctx context.Context) {
 			sys.CPU = int(100 * (busy - prevBusy) / (total - prevTotal))
 		}
 		prevBusy, prevTotal = busy, total
-		music := nowPlaying()
-		c.update(func(s *snapshot) { s.System, s.Music = sys, music })
+		music, vol := nowPlaying(), currentVolume()
+		c.update(func(s *snapshot) { s.System, s.Music, s.Volume = sys, music, vol })
 	})
 }
 
@@ -174,18 +168,4 @@ func battery() int {
 		return -1
 	}
 	return n
-}
-
-func nowPlaying() *track {
-	ctx, cancel := context.WithTimeout(context.Background(), 800*time.Millisecond)
-	defer cancel()
-	out, err := exec.CommandContext(ctx, "playerctl", "metadata", "--format", "{{status}}\t{{title}}\t{{artist}}").Output()
-	if err != nil {
-		return nil
-	}
-	f := strings.SplitN(strings.TrimRight(string(out), "\n"), "\t", 3)
-	if len(f) != 3 || f[1] == "" {
-		return nil
-	}
-	return &track{Status: f[0], Title: f[1], Artist: f[2]}
 }

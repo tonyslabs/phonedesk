@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>phonedesk · editor</title>
+<style>
+  :root{--accent:#e5392f;--surface:#131316;--surface2:#1d1d22;--line:#2a2a30;--dim:#9a9aa0}
+  *{box-sizing:border-box;margin:0}
+  body{background:#08080a;color:#f4f4f5;font:14px system-ui,sans-serif;display:grid;grid-template-columns:200px minmax(0,1fr) 300px;gap:16px;padding:16px;height:100vh}
+  aside,main{display:flex;flex-direction:column;gap:12px;overflow-y:auto;min-height:0}
+  main>*,aside>*{flex-shrink:0}
+  .box{background:var(--surface);border-radius:20px;padding:14px;display:flex;flex-direction:column;gap:10px}
+  h1{font-size:18px}
+  h2{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--dim)}
+  button,input,select,textarea{font:inherit;color:inherit;background:var(--surface2);border:1px solid var(--line);border-radius:12px;padding:8px 12px}
+  textarea{width:100%;resize:vertical}
+  input[type=text]{width:100%}
+  button{cursor:pointer}
+  button:hover{border-color:var(--accent)}
+  button.on{background:color-mix(in srgb,var(--accent) 30%,#000);border-color:var(--accent)}
+  .chips{display:flex;flex-wrap:wrap;gap:6px}
+  .chips button{border-radius:999px;padding:5px 12px}
+  .item{text-align:left;cursor:grab}
+  #screen{position:relative;width:100%;aspect-ratio:896/414;border-radius:28px;overflow:hidden;border:6px solid #1d1d22;background:#000}
+  #screen iframe{position:absolute;left:0;top:0;width:896px;height:414px;border:0;transform-origin:0 0;pointer-events:none}
+  #board{display:grid;grid-template:repeat(2,72px)/repeat(4,1fr);grid-auto-flow:row dense;gap:8px}
+  .tile{background:var(--surface2);border:2px solid var(--line);border-radius:14px;display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:grab;text-align:center;overflow:hidden}
+  .tile.sel{border-color:var(--accent)}
+  .tile.over{border-style:dashed;border-color:#fff}
+  .tile small{color:var(--dim)}
+  .act{display:grid;grid-template-columns:90px 110px 1fr auto;gap:6px}
+  #status{min-height:18px;color:var(--dim)}
+</style>
+<aside>
+  <h1>phonedesk</h1>
+  <div class="box"><h2>Widgets · clic o arrastrar</h2><div id="library" style="display:flex;flex-direction:column;gap:6px"></div></div>
+</aside>
+<main>
+  <div id="screen"><iframe id="preview" title="vista previa"></iframe></div>
+  <div class="box">
+    <div class="chips" id="pages"></div>
+    <div id="board"></div>
+    <div id="status"></div>
+  </div>
+  <div class="box">
+    <h2>Botones propios · el comando se ejecuta en esta PC, sin shell</h2>
+    <div id="locked" hidden>Para ver y cambiar botones abrí el editor con <b>phonedesk-agent editor</b>.</div>
+    <div id="actions" style="display:flex;flex-direction:column;gap:6px"></div>
+    <div class="chips"><button id="newAction">+ botón</button><button id="saveActions" disabled>guardar botones</button></div>
+  </div>
+</main>
+<aside>
+  <div class="box" id="inspector"></div>
+  <div class="box" id="theme"></div>
+</aside>
+<script>
+  const $ = id => document.getElementById(id);
+  const TYPES = {clock: 'Reloj', ai: 'Consumo de IA', music: 'Música', system: 'Sistema', buttons: 'Botones',
+                 calendar: 'Calendario', timer: 'Temporizador', note: 'Nota', web: 'Página web', data: 'Dato propio'};
+  const STYLES = {clock: [['digital', 'digital'], ['analog', 'agujas']], system: [['bars', 'barras'], ['rings', 'anillos']]};
+  const SIZES = [[1, 1], [2, 1], [1, 2], [2, 2], [4, 1], [4, 2]];
+  const COLORS = ['#e5392f', '#ff9f0a', '#ffd60a', '#30d158', '#64d2ff', '#0a84ff', '#bf5af2', '#ff375f', '#ffffff'];
+  let config, keys = [], page = 0, selected = -1, dragging = null;
+
+  const el = (tag, cls, text) => {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined) n.textContent = text;
+    return n;
+  };
+  const btn = (text, onclick, cls) => {
+    const b = el('button', cls, text);
+    b.onclick = onclick;
+    return b;
+  };
+  const chips = (options, isOn, choose) => {
+    const box = el('div', 'chips');
+    for (const [id, name] of options) box.append(btn(name, () => choose(id), isOn(id) ? 'on' : ''));
+    return box;
+  };
+  const widgets = () => config.pages[page].widgets;
+  const status = text => $('status').textContent = text;
+
+  function fits(list) {
+    const busy = new Set();
+    return list.every(w => {
+      for (let y = 0; y + w.h <= 2; y++) for (let x = 0; x + w.w <= 4; x++) {
+        const cells = [];
+        for (let dy = 0; dy < w.h; dy++) for (let dx = 0; dx < w.w; dx++) cells.push((y + dy) * 4 + x + dx);
+        if (cells.every(c => !busy.has(c))) { cells.forEach(c => busy.add(c)); return true; }
+      }
+      return false;
+    });
+  }
+
+  // La clave llega en el fragmento y no viaja al servidor en la dirección.
+  if (location.hash.length > 1) {
+    sessionStorage.setItem('token', location.hash.slice(1));
+    history.replaceState(null, '', location.pathname);
+  }
+  const auth = {'X-Phonedesk': '1', 'X-Phonedesk-Token': sessionStorage.getItem('token') ?? ''};
+  async function post(path, body) {
+    const res = await fetch(path, {method: 'POST', headers: auth, body: JSON.stringify(body)});
+    if (!res.ok) throw new Error(await res.text() || res.status);
+  }
+
+  // Los guardados salen en orden: uno detrás de otro.
+  let queue = Promise.resolve();
+  function save() {
+    const copy = structuredClone(config);
+    queue = queue.then(() => post('config', copy)).then(() => status('guardado'), e => status('no se guardó: ' + e.message));
+    draw();
+  }
+
+  function add(type) {
+    const wide = {type, w: 2, h: 1}, small = {type, w: 1, h: 1};
+    const next = ['ai', 'music'].includes(type) && fits([...widgets(), wide]) ? wide : small;
+    if (!fits([...widgets(), next])) return status('la página está llena');
+    widgets().push(next);
+    selected = widgets().length - 1;
+    save();
+  }
+
+  function moveTo(from, to) {
+    const next = [...widgets()];
+    const [w] = next.splice(from, 1);
+    next.splice(to, 0, w);
+    if (!fits(next)) return status('así no entra en la rejilla');
+    config.pages[page].widgets = next;
+    selected = to;
+    save();
+  }
+
+  function draw() {
+    page = Math.min(page, config.pages.length - 1);
+    document.documentElement.style.setProperty('--accent', config.accent);
+    const src = '/?page=' + page;
+    if ($('preview').getAttribute('src') !== src) $('preview').src = src;
+
+    $('pages').replaceChildren(
+      ...config.pages.map((_, i) => btn('página ' + (i + 1), () => { page = i; selected = -1; draw(); }, i === page ? 'on' : '')),
+      btn('+ página', () => { if (config.pages.length < 8) { config.pages.push({widgets: []}); page = config.pages.length - 1; selected = -1; save(); } }),
+      btn('borrar esta', () => {
+        if (config.pages.length > 1 && confirm('¿Borrar la página ' + (page + 1) + '?')) { config.pages.splice(page, 1); selected = -1; save(); }
+      }));
+
+    $('board').replaceChildren(...widgets().map((w, i) => {
+      const tile = el('div', 'tile' + (i === selected ? ' sel' : ''));
+      tile.style.gridColumn = 'span ' + w.w;
+      tile.style.gridRow = 'span ' + w.h;
+      tile.draggable = true;
+      tile.append(el('b', '', TYPES[w.type]), el('small', '', w.key || w.keys?.join(', ') || w.text || ''));
+      tile.onclick = () => { selected = i; draw(); };
+      tile.ondragstart = e => { dragging = {index: i}; e.dataTransfer.setData('text/plain', ''); };
+      tile.ondragover = e => { e.preventDefault(); tile.classList.add('over'); };
+      tile.ondragleave = () => tile.classList.remove('over');
+      tile.ondrop = e => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (dragging?.type) add(dragging.type);
+        else if (dragging) moveTo(dragging.index, i);
+        dragging = null;
+      };
+      return tile;
+    }));
+    inspector();
+    theme();
+  }
+
+  function inspector() {
+    const w = widgets()[selected];
+    if (!w) return $('inspector').replaceChildren(el('h2', '', 'Ficha'), el('div', '', 'Elegí una ficha del tablero.'));
+    const change = f => { f(); save(); };
+    const items = [el('h2', '', TYPES[w.type]),
+      chips(SIZES.filter(([a, b]) => fits(widgets().map((o, k) => k === selected ? {w: a, h: b} : o))).map(([a, b]) => [`${a}×${b}`, `${a}×${b}`]),
+            id => id === `${w.w}×${w.h}`, id => change(() => [w.w, w.h] = id.split('×').map(Number)))];
+    if (STYLES[w.type]) items.push(el('h2', '', 'Forma'),
+      chips(STYLES[w.type], id => (w.style || STYLES[w.type][0][0]) === id, id => change(() => w.style = id)));
+    if (w.type === 'ai') items.push(el('h2', '', 'Agentes (ninguno = todos)'),
+      chips(keys.map(k => [k, k]), k => w.keys?.includes(k), k => change(() =>
+        w.keys = w.keys?.includes(k) ? w.keys.filter(x => x !== k) : [...(w.keys ?? []), k].slice(0, 8))));
+    const field = {note: ['text', 'Texto'], web: ['url', 'Dirección https'], data: ['key', 'Clave del dato']}[w.type];
+    if (field) {
+      const input = el(field[0] === 'text' ? 'textarea' : 'input');
+      if (field[0] !== 'text') input.type = 'text';
+      input.value = w[field[0]] ?? '';
+      input.onchange = () => change(() => w[field[0]] = input.value.trim());
+      items.push(el('h2', '', field[1]), input);
+    }
+    if (w.type === 'data') items.push(chips(keys.map(k => [k, k]), k => w.key === k, k => change(() => w.key = k)));
+    items.push(el('h2', '', 'Color'), palette(w.color ?? '', c => change(() => w.color = c), true),
+      btn('quitar ficha', () => { widgets().splice(selected, 1); selected = -1; save(); }));
+    $('inspector').replaceChildren(...items);
+  }
+
+  function palette(current, choose, withDefault) {
+    const box = chips((withDefault ? [['', 'tema']] : []).concat(COLORS.map(c => [c, '●'])), c => c === current, choose);
+    COLORS.forEach((c, i) => box.children[i + (withDefault ? 1 : 0)].style.color = c);
+    const free = el('input');
+    free.type = 'color';
+    free.value = current || config.accent;
+    free.onchange = () => choose(free.value);
+    box.append(free);
+    return box;
+  }
+
+  function theme() {
+    const set = (field, value) => { config[field] = value; save(); };
+    const group = (title, field, options, fallback) =>
+      [el('h2', '', title), chips(options, id => (config[field] || fallback) === id, id => set(field, id))];
+    $('theme').replaceChildren(el('h2', '', 'Color del tema'), palette(config.accent, c => set('accent', c)),
+      ...group('Números', 'font', [['dots', 'puntos'], ['mono', 'mono'], ['system', 'sistema']], 'dots'),
+      ...group('Fichas', 'card', [['filled', 'llenas'], ['outline', 'borde'], ['glass', 'cristal']], 'filled'),
+      ...group('Esquinas', 'radius', [['round', 'redondas'], ['soft', 'suaves'], ['square', 'rectas']], 'round'),
+      ...group('Fondo', 'back', [['black', 'negro'], ['glow', 'brillo'], ['art', 'carátula']], 'black'));
+  }
+
+  function actionRow(id = '', a = {label: '', argv: []}) {
+    const row = el('div', 'act');
+    const fields = [['id', id], ['etiqueta', a.label], ['comando como lista: ["firefox", "--new-window"]', a.argv.length ? JSON.stringify(a.argv) : '']].map(([hint, value], i) => {
+      const input = el(i === 2 ? 'textarea' : 'input');
+      input.placeholder = hint;
+      input.value = value;
+      if (i === 2) input.rows = 1;
+      return input;
+    });
+    row.append(...fields, btn('✕', () => row.remove()));
+    $('actions').append(row);
+  }
+  $('newAction').onclick = () => actionRow();
+  $('saveActions').onclick = () => {
+    const out = {};
+    for (const row of $('actions').children) {
+      const [id, label, command] = [...row.querySelectorAll('input,textarea')].map(i => i.value);
+      if (!id.trim() && !command.trim()) continue;
+      if (!id.trim() || out[id.trim()]) return status('cada botón necesita un id distinto');
+      let argv;
+      try { argv = JSON.parse(command); } catch {}
+      if (!Array.isArray(argv) || !argv.length || !argv.every(x => typeof x === 'string'))
+        return status(`el comando de «${id}» debe ser una lista, por ejemplo ["firefox"]`);
+      out[id.trim()] = {label: label.trim() || id.trim(), argv};
+    }
+    post('actions', out).then(() => status('botones guardados'), e => status('no se guardó: ' + e.message));
+  };
+
+  for (const [type, name] of Object.entries(TYPES)) {
+    const item = btn(name, () => add(type), 'item');
+    item.draggable = true;
+    item.ondragstart = e => { dragging = {type}; e.dataTransfer.setData('text/plain', ''); };
+    $('library').append(item);
+  }
+  $('board').ondragover = e => e.preventDefault();
+  $('board').ondrop = e => { e.preventDefault(); if (dragging?.type) add(dragging.type); dragging = null; };
+
+  new ResizeObserver(() => $('preview').style.transform = `scale(${$('screen').clientWidth / 896})`).observe($('screen'));
+
+  // El diseño puede cambiar desde el teléfono: se toma el nuevo salvo mientras se escribe aquí.
+  let lastSent = 0;
+  new EventSource('events').onmessage = e => {
+    const d = JSON.parse(e.data);
+    keys = Object.keys(d.data ?? {}).sort();
+    const typing = document.activeElement?.matches('input,textarea');
+    const incoming = JSON.stringify(d.config);
+    if (typing || Date.now() - lastSent < 3000 || (config && JSON.stringify(config) === incoming)) return;
+    config = d.config;
+    draw();
+  };
+  document.addEventListener('pointerdown', () => lastSent = Date.now(), true);
+  // Guardar solo se habilita si la lista actual cargó: si no, la pisaría vacía.
+  fetch('actions', {headers: auth}).then(r => r.ok ? r.json() : Promise.reject()).then(all => {
+    Object.entries(all).forEach(([id, a]) => actionRow(id, a));
+    $('saveActions').disabled = false;
+  }).catch(() => { $('locked').hidden = false; $('newAction').disabled = true; });
+</script>
