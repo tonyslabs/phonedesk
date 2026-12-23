@@ -36,7 +36,7 @@ Tailscale (por cable siempre se puede).
   `curl -X POST -H 'X-Phonedesk: 1' -d '{"title":"Backup","value":"ok"}' http://127.0.0.1:7421/push/backup`
   (campos: `title`, `value`, `unit`, `sub`, `level`, `bars: [{label, percent}]`). Ejemplo en `examples/`.
 
-La fuente Doto se distribuye bajo SIL Open Font License 1.1.
+La fuente Doto se distribuye bajo SIL Open Font License 1.1 (ver `agent/OFL-Doto.txt`).
 
 ## Aviso de refirma
 La firma gratis dura 7 días.
