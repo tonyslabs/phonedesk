@@ -25,6 +25,12 @@ El agente sirve el panel en `127.0.0.1:7421`. Se publica en la tailnet con
 
 La fuente Doto se distribuye bajo SIL Open Font License 1.1.
 
+## Aviso de refirma
+La firma gratis dura 7 días.
+- TUF: `deploy/signing/phonedesk-signing` (a `~/.local/bin`) con su `.service` y `.timer` de usuario.
+- Homelab: `deploy/signing/aviso.py` en `~/scripts/phonedesk/`, cron `17 * * * *`. Publica en ntfy (`bakman-jobs`).
+- La barra de qisland muestra la pastilla (vive en ese repo: `scripts/lib/phonedesk_sign`).
+
 ## Uso
 1. GitHub Actions (`ios`) publica `phonedesk-unsigned.ipa` en el release `dev`: `gh release download dev`.
 2. Firmarla e instalarla en el iPhone (iloader / IPAForge con un Apple ID).

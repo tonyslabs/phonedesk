@@ -1,0 +1,43 @@
+#!/usr/bin/python3 -I
+"""Corre en la TUF: lee del iPhone cuándo caduca la firma, lo guarda y lo copia al homelab."""
+import json
+import subprocess
+from datetime import datetime, timezone
+from pathlib import Path
+
+PMD = Path.home() / ".venvs/pmd3/bin/pymobiledevice3"
+STATE = Path.home() / ".local/state/phonedesk"
+
+
+def read_expiry():
+    """Caducidad más lejana de los perfiles de PhoneDesk, o None si no hay iPhone."""
+    try:
+        out = subprocess.run([str(PMD), "provision", "list"], capture_output=True, text=True, timeout=30).stdout
+        dates = [p["ExpirationDate"] for p in json.loads(out) if p.get("AppIDName") == "PhoneDesk"]
+    except (OSError, ValueError, KeyError, subprocess.TimeoutExpired):
+        return None
+    if not dates:
+        return None
+    return datetime.fromisoformat(max(dates)).replace(tzinfo=timezone.utc).isoformat()
+
+
+def main():
+    STATE.mkdir(parents=True, exist_ok=True)
+    expiry = read_expiry()
+    if expiry:
+        (STATE / "expiry").write_text(expiry)
+    if not (STATE / "expiry").exists():
+        return
+    current = (STATE / "expiry").read_text()
+    sent = STATE / "sent"
+    if sent.exists() and sent.read_text() == current:
+        return
+    # Se reintenta en la siguiente pasada si el homelab no responde.
+    done = subprocess.run(["scp", "-q", "-o", "ConnectTimeout=8", "-o", "BatchMode=yes",
+                           str(STATE / "expiry"), "hl:scripts/phonedesk/expiry"], timeout=30)
+    if done.returncode == 0:
+        sent.write_text(current)
+
+
+if __name__ == "__main__":
+    main()

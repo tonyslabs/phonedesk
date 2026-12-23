@@ -1,0 +1,9 @@
+[Unit]
+Description=Revisar la firma de PhoneDesk
+
+[Timer]
+OnStartupSec=1min
+OnUnitActiveSec=10min
+
+[Install]
+WantedBy=timers.target
