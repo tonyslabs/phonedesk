@@ -8,6 +8,7 @@ final class Link: ObservableObject {
     private static let maxFrame = 8 << 20
 
     var onMessage: (([String: Any]) -> Void)?
+    var onDisconnect: (() -> Void)?
     private var listener: NWListener?
     private var connection: NWConnection?
 
@@ -30,10 +31,13 @@ final class Link: ObservableObject {
     }
 
     func stop() {
+        let wasConnected = connection != nil
         connection?.cancel()
         listener?.cancel()
         connection = nil
         listener = nil
+        // Al anular la conexión antes de ".cancelled", el aviso hay que darlo aquí.
+        if wasConnected { onDisconnect?() }
     }
 
     func send(_ message: [String: Any]) {
@@ -47,6 +51,17 @@ final class Link: ObservableObject {
     private func accept(_ new: NWConnection) {
         connection?.cancel()
         connection = new
+        new.stateUpdateHandler = { [weak self, weak new] state in
+            switch state {
+            case .cancelled, .failed:
+                // Solo avisa si se cayó la conexión vigente, no una ya reemplazada.
+                guard let self, self.connection === new else { return }
+                self.connection = nil
+                self.onDisconnect?()
+            default:
+                break
+            }
+        }
         new.start(queue: .main)
         readHeader(new)
     }

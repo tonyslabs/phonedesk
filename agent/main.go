@@ -2,27 +2,49 @@
 package main
 
 import (
+	"context"
 	_ "embed"
+	"encoding/base64"
 	"log"
 	"net"
-	"os"
+	"net/http"
 	"strings"
 	"time"
 )
 
-const appPort = 7420
+const (
+	appPort = 7420
+	webAddr = "127.0.0.1:7421"
+)
 
 //go:embed panel.html
-var panel string
+var panelTemplate string
+
+//go:embed doto.ttf
+var doto []byte
+
+// renderPanel mete la fuente dentro del HTML para que el modo cable no pida nada fuera.
+func renderPanel() string {
+	return strings.Replace(panelTemplate, "DOTO_BASE64", base64.StdEncoding.EncodeToString(doto), 1)
+}
 
 func main() {
+	page := renderPanel()
+	c := &collector{snap: snapshot{System: system{Battery: -1}}}
+	go c.run(context.Background())
+	go func() {
+		srv := &http.Server{Addr: webAddr, Handler: webHandler(c, page), ReadHeaderTimeout: 5 * time.Second}
+		log.Printf("modo IP en http://%s", webAddr)
+		log.Print(srv.ListenAndServe())
+	}()
+
 	last := ""
 	for {
-		c, err := dialUSB(appPort)
+		conn, err := dialUSB(appPort)
 		if err == nil {
 			log.Print("conectado por cable")
 			last = ""
-			err = serve(c)
+			err = serve(conn, c, page)
 		}
 		// Solo se registra cuando el error cambia, para no llenar el log al reintentar.
 		if err.Error() != last {
@@ -34,26 +56,27 @@ func main() {
 }
 
 // serve envía el panel y los datos hasta que la conexión se corte.
-func serve(c net.Conn) error {
-	defer c.Close()
+func serve(conn net.Conn, c *collector, page string) error {
+	defer conn.Close()
 	done := make(chan error, 1)
 	go func() {
 		for {
-			m, err := readFrame(c)
+			m, err := readFrame(conn)
 			if err != nil {
 				done <- err
 				return
 			}
-			// En el prototipo las acciones solo se registran; no ejecutan nada.
-			log.Printf("acción del teléfono: %q", m.Name)
+			if m.Type == "action" {
+				runAction(m.Name)
+			}
 		}
 	}()
 
 	send := func(m message) error {
-		c.SetWriteDeadline(time.Now().Add(5 * time.Second))
-		return writeFrame(c, m)
+		conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
+		return writeFrame(conn, m)
 	}
-	if err := send(message{Type: "html", HTML: panel}); err != nil {
+	if err := send(message{Type: "html", HTML: page}); err != nil {
 		return err
 	}
 	tick := time.NewTicker(time.Second)
@@ -63,28 +86,9 @@ func serve(c net.Conn) error {
 		case err := <-done:
 			return err
 		case <-tick.C:
-			if err := send(message{Type: "data", Data: stats()}); err != nil {
+			if err := send(message{Type: "data", Data: c.get()}); err != nil {
 				return err
 			}
 		}
-	}
-}
-
-func stats() map[string]string {
-	host, _ := os.Hostname()
-	load, _ := os.ReadFile("/proc/loadavg")
-	mem, _ := os.ReadFile("/proc/meminfo")
-	free := ""
-	for _, line := range strings.Split(string(mem), "\n") {
-		if f := strings.Fields(line); len(f) > 1 && f[0] == "MemAvailable:" {
-			free = f[1] + " kB"
-		}
-	}
-	loadNow, _, _ := strings.Cut(string(load), " ")
-	return map[string]string{
-		"host": host,
-		"time": time.Now().Format("15:04:05"),
-		"load": loadNow,
-		"free": free,
 	}
 }

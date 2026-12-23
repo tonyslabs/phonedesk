@@ -11,6 +11,20 @@ Cada mensaje: 4 bytes (longitud, big-endian) + JSON UTF-8.
 - PC → teléfono: `{"type":"html","html":"…"}` y `{"type":"data","data":{…}}`
 - teléfono → PC: `{"type":"action","name":"…"}`
 
+## Instalar el agente
+Requiere `playerctl` y `pamixer`.
+```
+cd agent && go build -o ~/.local/bin/phonedesk-agent .
+cp ../deploy/phonedesk.service ~/.config/systemd/user/ && systemctl --user enable --now phonedesk
+```
+
+## Modo IP
+El agente sirve el panel en `127.0.0.1:7421`. Se publica en la tailnet con
+`tailscale serve --bg --https=8444 http://127.0.0.1:7421` y la URL se escribe en la app
+(tres dedos para cambiarla). Cualquier equipo de la tailnet puede verlo y controlar la música.
+
+La fuente Doto se distribuye bajo SIL Open Font License 1.1.
+
 ## Uso
 1. GitHub Actions (`ios`) publica `phonedesk-unsigned.ipa` en el release `dev`: `gh release download dev`.
 2. Firmarla e instalarla en el iPhone (iloader / IPAForge con un Apple ID).

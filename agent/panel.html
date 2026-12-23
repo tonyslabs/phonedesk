@@ -1,21 +1,132 @@
 <!doctype html>
+<html lang="es">
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>phonedesk</title>
 <style>
-  body{margin:0;height:100vh;background:#000;color:#fff;font-family:ui-monospace,monospace;
-       display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px}
-  #time{font-size:22vh}
-  #info{font-size:6vh;color:#999}
-  button{font:inherit;font-size:6vh;background:#000;color:#fff;border:1px solid #555;border-radius:999px;padding:8px 32px}
+  @font-face{font-family:Doto;src:url(data:font/ttf;base64,DOTO_BASE64)}
+  :root{--red:#e5392f;--dim:#8a8a8a;--line:#242424;--card:#0d0d0d}
+  *{box-sizing:border-box;margin:0;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+  body{height:100vh;overflow:hidden;background:#000;color:#fff;font:13px ui-monospace,Menlo,monospace;
+    padding:10px max(14px,env(safe-area-inset-right)) 14px max(14px,env(safe-area-inset-left));
+    display:grid;gap:10px;grid-template:minmax(0,1.15fr) minmax(0,1fr)/1.25fr 1fr 1fr}
+  section{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:12px 16px;min-width:0;
+    display:flex;flex-direction:column;justify-content:center;gap:7px;overflow:hidden}
+  h2{font-size:11px;font-weight:400;letter-spacing:.14em;color:var(--dim)}
+  #time{font:64px/1 Doto,ui-monospace;font-variant-numeric:tabular-nums}
+  #date{color:var(--dim)}
+  .row{display:flex;justify-content:space-between;gap:8px;white-space:nowrap}
+  .row span:first-child{overflow:hidden;text-overflow:ellipsis}
+  .bar{height:4px;border-radius:999px;background:var(--line);overflow:hidden}
+  .bar i{display:block;height:100%;background:#fff}
+  .alert .bar i,.bar i.alert{background:var(--red)}
+  .alert b{color:var(--red)}
+  .big{font:30px/1 Doto,ui-monospace}
+  #title{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #artist{color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .keys{display:flex;gap:6px}
+  button{flex:1;height:44px;border:1px solid var(--line);border-radius:12px;background:#000;color:#fff;font:15px ui-monospace,monospace}
+  button:active{background:#fff;color:#000}
+  #link{position:fixed;top:4px;left:50%;width:6px;height:6px;border-radius:999px;background:var(--red)}
+  #link.on{background:#3a3a3a}
 </style>
-<div id="time">--:--:--</div>
-<div id="info">esperando datos…</div>
-<button onclick="webkit.messageHandlers.phonedesk.postMessage('ping')">ping</button>
+<i id="link"></i>
+<section><div id="time">--:--</div><div id="date"></div></section>
+<section><h2>SISTEMA</h2><div id="sys"></div></section>
+<section><h2>FLOTA</h2><div id="fleet">sin datos</div></section>
+<section><h2>CUOTAS IA</h2><div id="ai">sin datos</div></section>
+<section style="grid-column:span 2">
+  <div id="title">Nada sonando</div><div id="artist"></div>
+  <div class="keys">
+    <button data-a="prev" aria-label="Anterior">⏮︎</button>
+    <button data-a="play" aria-label="Reproducir o pausar">⏯︎</button>
+    <button data-a="next" aria-label="Siguiente">⏭︎</button>
+    <button data-a="vol-down" aria-label="Bajar volumen">vol −</button>
+    <button data-a="vol-up" aria-label="Subir volumen">vol +</button>
+    <button data-a="mute" aria-label="Silenciar">mute</button>
+  </div>
+</section>
 <script>
+  const $ = id => document.getElementById(id);
+  // Por cable el HTML llega como about:blank; por IP se carga con http(s).
+  const native = location.protocol.startsWith('http') ? null : window.webkit?.messageHandlers?.phonedesk;
+  let lastData = 0;
+
+  // Todo texto externo entra con textContent: nunca se interpreta como HTML.
+  const el = (tag, cls, text) => {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined) n.textContent = text;
+    return n;
+  };
+  const meter = (label, value, pct, alert) => {
+    const box = el('div', alert ? 'alert' : '');
+    const row = el('div', 'row');
+    row.append(el('span', '', label), el('b', '', value));
+    const bar = el('div', 'bar'), fill = el('i');
+    fill.style.width = Math.max(0, Math.min(100, pct)) + '%';
+    bar.append(fill);
+    box.append(row, bar);
+    box.style.marginBottom = '5px';
+    return box;
+  };
+
+  function clock() {
+    const now = new Date();
+    $('time').textContent = now.toLocaleTimeString('es', {hour: '2-digit', minute: '2-digit', hour12: false});
+    $('date').textContent = now.toLocaleDateString('es', {weekday: 'long', day: 'numeric', month: 'long'});
+    $('link').className = Date.now() - lastData < 3500 ? 'on' : '';
+  }
+
   window.phonedesk = {
     data(d) {
-      document.getElementById('time').textContent = d.time;
-      document.getElementById('info').textContent = `${d.host} · carga ${d.load} · libre ${d.free}`;
+      lastData = Date.now();
+      const s = d.system;
+      const sys = [meter('CPU', s.cpu + '%', s.cpu, s.cpu > 85),
+                   meter('RAM', s.ram + '%', s.ram, s.ram > 90),
+                   meter('Temp', s.temp + '°', s.temp, s.temp > 90)];
+      if (s.battery >= 0) sys.push(meter('Batería', s.battery + '%', s.battery, s.battery < 20));
+      $('sys').replaceChildren(...sys);
+
+      if (d.ai?.length) {
+        $('ai').replaceChildren(...d.ai.flatMap(p => p.limits.slice(0, 2).map(l =>
+          meter(p.name + (/week/i.test(l.label) ? ' · semana' : ' · 5 h'), Math.round(l.percent) + '%', l.percent, l.percent >= 85))));
+      } else $('ai').textContent = 'sin datos';
+
+      if (d.fleet?.length) {
+        $('fleet').replaceChildren(...d.fleet.map(n => {
+          const box = el('div', n.level === 'ok' ? '' : 'alert');
+          const row = el('div', 'row');
+          row.append(el('span', '', n.title), el('b', 'big', n.value));
+          const sub = el('div', '', n.sub.replace('contenedores · ', ''));
+          sub.style.color = 'var(--dim)';
+          box.append(row, sub);
+          box.style.marginBottom = '8px';
+          return box;
+        }));
+      } else $('fleet').textContent = 'sin datos';
+
+      $('title').textContent = d.music?.title ?? 'Nada sonando';
+      $('artist').textContent = d.music?.artist ?? '';
     }
   };
+
+  document.querySelectorAll('button').forEach(b => b.onclick = () => {
+    if (native) native.postMessage(b.dataset.a);
+    else fetch('action/' + b.dataset.a, {method: 'POST', headers: {'X-Phonedesk': '1'}});
+  });
+
+  // En el modo cable la app entrega los datos; en el modo IP se leen por SSE.
+  // Ante un 502 EventSource se cierra y no reintenta solo: hay que recrearlo.
+  function listen() {
+    const source = new EventSource('events');
+    source.onmessage = e => window.phonedesk.data(JSON.parse(e.data));
+    source.onerror = () => {
+      if (source.readyState === EventSource.CLOSED) setTimeout(listen, 3000);
+    };
+  }
+  if (!native) listen();
+  setInterval(clock, 1000);
+  clock();
 </script>
