@@ -1,0 +1,6 @@
+*.ipa
+*.xcodeproj
+ios/build/
+ios/Info.plist
+/agent/agent
+/agent/phonedesk-agent

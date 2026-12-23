@@ -1,0 +1,31 @@
+name: ios
+on:
+  workflow_dispatch:
+  push:
+    paths: ["ios/**", ".github/workflows/ios.yml"]
+permissions:
+  contents: read
+jobs:
+  ipa:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - name: Compilar sin firma
+        working-directory: ios
+        run: |
+          xcodegen generate
+          xcodebuild -project PhoneDesk.xcodeproj -scheme PhoneDesk -configuration Release \
+            -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+      - name: Empaquetar IPA
+        working-directory: ios
+        run: |
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/PhoneDesk.app Payload/
+          zip -qr ../phonedesk-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phonedesk-unsigned
+          path: phonedesk-unsigned.ipa
+          retention-days: 14

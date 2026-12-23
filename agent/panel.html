@@ -1,0 +1,21 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<style>
+  body{margin:0;height:100vh;background:#000;color:#fff;font-family:ui-monospace,monospace;
+       display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px}
+  #time{font-size:22vh}
+  #info{font-size:6vh;color:#999}
+  button{font:inherit;font-size:6vh;background:#000;color:#fff;border:1px solid #555;border-radius:999px;padding:8px 32px}
+</style>
+<div id="time">--:--:--</div>
+<div id="info">esperando datos…</div>
+<button onclick="webkit.messageHandlers.phonedesk.postMessage('ping')">ping</button>
+<script>
+  window.phonedesk = {
+    data(d) {
+      document.getElementById('time').textContent = d.time;
+      document.getElementById('info').textContent = `${d.host} · carga ${d.load} · libre ${d.free}`;
+    }
+  };
+</script>
