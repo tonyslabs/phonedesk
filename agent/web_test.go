@@ -3,12 +3,14 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
 
 func TestActionRequiresHeaderAndKnownName(t *testing.T) {
-	h := webHandler(&collector{}, "")
+	h := webHandler(testApp(t))
 	for _, tc := range []struct {
 		header, path string
 		want         int
@@ -28,7 +30,7 @@ func TestActionRequiresHeaderAndKnownName(t *testing.T) {
 
 func TestForeignHostIsRejected(t *testing.T) {
 	res := httptest.NewRecorder()
-	webHandler(&collector{}, "").ServeHTTP(res, httptest.NewRequest(http.MethodGet, "http://evil.example/", nil))
+	webHandler(testApp(t)).ServeHTTP(res, httptest.NewRequest(http.MethodGet, "http://evil.example/", nil))
 	if res.Code != http.StatusForbidden {
 		t.Errorf("got %d", res.Code)
 	}
@@ -47,5 +49,118 @@ func TestParsers(t *testing.T) {
 func TestRenderPanelEmbedsFont(t *testing.T) {
 	if p := renderPanel(); strings.Contains(p, "DOTO_BASE64") || !strings.Contains(p, "base64,AA") {
 		t.Error("la fuente no quedó incrustada")
+	}
+}
+
+func testApp(t *testing.T) *app {
+	s, err := openStore(filepath.Join(t.TempDir(), "config.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &app{data: newCollector(), config: s, actions: &runner{}}
+}
+
+func TestConfigValidation(t *testing.T) {
+	a := testApp(t)
+	if err := defaultConfig().validate(); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{
+		`{"accent":"red","font":"mono","pages":[{}]}`,
+		`{"accent":"#ffffff","font":"mono","pages":[]}`,
+		`{"accent":"#ffffff","font":"mono","pages":[{"widgets":[{"type":"web","w":1,"h":1,"url":"javascript:alert(1)"}]}]}`,
+		`{"accent":"#ffffff","font":"mono","pages":[{"widgets":[{"type":"x","w":1,"h":1}]}]}`,
+	} {
+		if a.config.set([]byte(bad)) == nil {
+			t.Errorf("se aceptó %s", bad)
+		}
+	}
+	a.handle(`cfg:{"accent":"#00ff00","font":"mono","pages":[{"widgets":[]}]}`)
+	again, err := openStore(a.config.path)
+	if err != nil || again.get().Accent != "#00ff00" {
+		t.Fatalf("no persistió: %v %+v", err, again.get())
+	}
+}
+
+func TestPushOnlyFromLoopback(t *testing.T) {
+	a := testApp(t)
+	h := webHandler(a)
+	for url, want := range map[string]int{
+		"http://127.0.0.1:7421/push/x": http.StatusNoContent,
+		"http://pc.tail.ts.net/push/x": http.StatusForbidden,
+	} {
+		req := httptest.NewRequest(http.MethodPost, url, strings.NewReader(`{"value":1}`))
+		req.Header.Set("X-Phonedesk", "1")
+		res := httptest.NewRecorder()
+		h.ServeHTTP(res, req)
+		if res.Code != want {
+			t.Errorf("%s: %d", url, res.Code)
+		}
+	}
+	if string(a.data.get().Data["x"]) != `{"value":1}` {
+		t.Error("no se guardó el dato")
+	}
+}
+
+func TestRemoteNeedsTrustedLogin(t *testing.T) {
+	a := testApp(t)
+	a.login = "yo@example.com"
+	h := webHandler(a)
+	body := `{"accent":"#00ff00","font":"mono","pages":[{}]}`
+	for login, want := range map[string]int{"": http.StatusForbidden, "otro@example.com": http.StatusForbidden, "yo@example.com": http.StatusNoContent} {
+		req := httptest.NewRequest(http.MethodPost, "http://pc.tail.ts.net/config", strings.NewReader(body))
+		req.Header.Set("X-Phonedesk", "1")
+		req.Header.Set("X-Forwarded-For", "100.0.0.1")
+		req.Header.Set("Tailscale-User-Login", login)
+		res := httptest.NewRecorder()
+		h.ServeHTTP(res, req)
+		if res.Code != want {
+			t.Errorf("%q: %d", login, res.Code)
+		}
+	}
+	// Un Host falso reenviado por el proxy no cuenta como local.
+	req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1/push/x", strings.NewReader("{}"))
+	req.Header.Set("X-Phonedesk", "1")
+	req.Header.Set("X-Forwarded-For", "100.0.0.1")
+	res := httptest.NewRecorder()
+	h.ServeHTTP(res, req)
+	if res.Code != http.StatusForbidden {
+		t.Errorf("push: %d", res.Code)
+	}
+	if w := a.config.get().Pages[0].Widgets; w == nil {
+		t.Error("widgets quedó en null")
+	}
+}
+
+func TestDamagedConfigIsKept(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(path, []byte("{roto"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := openStore(path); err == nil {
+		t.Fatal("se esperaba error")
+	}
+	if kept, _ := filepath.Glob(path + ".bad-*"); len(kept) != 1 {
+		t.Fatal("no se apartó el archivo dañado")
+	}
+}
+
+func TestUntrustedViewAndHeaders(t *testing.T) {
+	a := testApp(t)
+	a.data.push("secreto", []byte(`{}`))
+	if err := a.config.set([]byte(`{"accent":"#00ff00","font":"mono","pages":[{"widgets":[{"type":"note","w":1,"h":1,"text":"privado"}]}]}`)); err != nil {
+		t.Fatal(err)
+	}
+	s := a.stateFor(false)
+	if s.Data != nil || s.Config.Pages[0].Widgets[0].Text != "" || a.config.get().Pages[0].Widgets[0].Text != "privado" {
+		t.Errorf("vista no confiable: %+v", s)
+	}
+	if validURL("https://foo bar") || validURL("https://") {
+		t.Error("URL inválida aceptada")
+	}
+	res := httptest.NewRecorder()
+	webHandler(a).ServeHTTP(res, httptest.NewRequest(http.MethodGet, "http://localhost/", nil))
+	if res.Header().Get("X-Frame-Options") != "DENY" {
+		t.Error("falta X-Frame-Options")
 	}
 }

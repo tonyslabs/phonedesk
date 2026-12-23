@@ -3,11 +3,14 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	_ "embed"
 	"encoding/base64"
 	"log"
 	"net"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -29,11 +32,23 @@ func renderPanel() string {
 }
 
 func main() {
-	page := renderPanel()
-	c := &collector{snap: snapshot{System: system{Battery: -1}}}
-	go c.run(context.Background())
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		log.Fatal(err)
+	}
+	dir = filepath.Join(dir, "phonedesk")
+	config, err := openStore(filepath.Join(dir, "config.json"))
+	if err != nil {
+		log.Printf("config.json: %v (se usa el diseño de fábrica)", err)
+	}
+	actions, err := openRunner(filepath.Join(dir, "actions.json"))
+	if err != nil {
+		log.Printf("actions.json: %v", err)
+	}
+	a := &app{data: newCollector(), config: config, actions: actions, page: renderPanel(), login: os.Getenv("PHONEDESK_LOGIN")}
+	go a.data.run(context.Background())
 	go func() {
-		srv := &http.Server{Addr: webAddr, Handler: webHandler(c, page), ReadHeaderTimeout: 5 * time.Second}
+		srv := &http.Server{Addr: webAddr, Handler: webHandler(a), ReadHeaderTimeout: 5 * time.Second}
 		log.Printf("modo IP en http://%s", webAddr)
 		log.Print(srv.ListenAndServe())
 	}()
@@ -44,7 +59,7 @@ func main() {
 		if err == nil {
 			log.Print("conectado por cable")
 			last = ""
-			err = serve(conn, c, page)
+			err = a.serve(conn)
 		}
 		// Solo se registra cuando el error cambia, para no llenar el log al reintentar.
 		if err.Error() != last {
@@ -56,8 +71,11 @@ func main() {
 }
 
 // serve envía el panel y los datos hasta que la conexión se corte.
-func serve(conn net.Conn, c *collector, page string) error {
+func (a *app) serve(conn net.Conn) error {
 	defer conn.Close()
+	// Clave de esta conexión: solo la conoce el panel. Una web embebida no puede
+	// leerla, así que no puede disparar acciones por el puente de la app.
+	key := rand.Text()
 	done := make(chan error, 1)
 	go func() {
 		for {
@@ -66,8 +84,8 @@ func serve(conn net.Conn, c *collector, page string) error {
 				done <- err
 				return
 			}
-			if m.Type == "action" {
-				runAction(m.Name)
+			if msg, ok := strings.CutPrefix(m.Name, key+"|"); ok && m.Type == "action" {
+				a.handle(msg)
 			}
 		}
 	}()
@@ -76,7 +94,7 @@ func serve(conn net.Conn, c *collector, page string) error {
 		conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
 		return writeFrame(conn, m)
 	}
-	if err := send(message{Type: "html", HTML: page}); err != nil {
+	if err := send(message{Type: "html", HTML: strings.Replace(a.page, "CABLE_KEY", key, 1)}); err != nil {
 		return err
 	}
 	tick := time.NewTicker(time.Second)
@@ -86,7 +104,7 @@ func serve(conn net.Conn, c *collector, page string) error {
 		case err := <-done:
 			return err
 		case <-tick.C:
-			if err := send(message{Type: "data", Data: c.get()}); err != nil {
+			if err := send(message{Type: "data", Data: a.state()}); err != nil {
 				return err
 			}
 		}

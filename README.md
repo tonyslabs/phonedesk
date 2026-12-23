@@ -21,7 +21,17 @@ cp ../deploy/phonedesk.service ~/.config/systemd/user/ && systemctl --user enabl
 ## Modo IP
 El agente sirve el panel en `127.0.0.1:7421`. Se publica en la tailnet con
 `tailscale serve --bg --https=8444 http://127.0.0.1:7421` y la URL se escribe en la app
-(tres dedos para cambiarla). Cualquier equipo de la tailnet puede verlo y controlar la música.
+(tres dedos para cambiarla). Cualquier equipo de la tailnet puede ver el panel y controlar la música. Editar el
+diseño y usar los botones propios por IP exige que `PHONEDESK_LOGIN` sea tu usuario de
+Tailscale (por cable siempre se puede).
+
+## Personalizar
+- El diseño se edita en el teléfono (mantener pulsado) y vive en `~/.config/phonedesk/config.json`.
+- Botones propios, solo desde la PC, en `~/.config/phonedesk/actions.json` (se lee al arrancar):
+  `{"term": {"label": "terminal", "argv": ["x-terminal-emulator"]}}`
+- Datos propios: cualquier script de la PC puede mandarlos y aparecen como widget «Dato propio»:
+  `curl -X POST -H 'X-Phonedesk: 1' -d '{"title":"Backup","value":"ok"}' http://127.0.0.1:7421/push/backup`
+  (campos: `title`, `value`, `unit`, `sub`, `level`, `bars: [{label, percent}]`). Ejemplo en `examples/`.
 
 La fuente Doto se distribuye bajo SIL Open Font License 1.1.
 

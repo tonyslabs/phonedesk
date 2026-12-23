@@ -4,6 +4,8 @@ After=graphical-session.target
 
 [Service]
 ExecStart=%h/.local/bin/phonedesk-agent
+# Las aplicaciones abiertas desde un botón sobreviven al reinicio del agente.
+KillMode=process
 Restart=on-failure
 RestartSec=3
 

@@ -121,7 +121,7 @@ struct PanelView: UIViewRepresentable {
         }
 
         func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-            guard let name = message.body as? String else { return }
+            guard message.frameInfo.isMainFrame, let name = message.body as? String else { return }
             guard name.hasPrefix("ip:") else {
                 link.send(["type": "action", "name": name])
                 return

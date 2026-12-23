@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,28 +11,6 @@ import (
 	"sync"
 	"time"
 )
-
-// phonebox es el proxy local de PhoneBox, de donde salen cuotas y flota.
-// Si no responde, esas tarjetas simplemente no se muestran.
-const phonebox = "http://127.0.0.1:8770/agent/api/"
-
-type limit struct {
-	Label    string  `json:"label"`
-	Percent  float64 `json:"percent"`
-	ResetsAt int64   `json:"resetsAt"`
-}
-
-type provider struct {
-	Name   string  `json:"name"`
-	Limits []limit `json:"limits"`
-}
-
-type node struct {
-	Title string `json:"title"`
-	Value string `json:"value"`
-	Sub   string `json:"sub"`
-	Level string `json:"level"`
-}
 
 type system struct {
 	Host    string `json:"host"`
@@ -50,22 +27,57 @@ type track struct {
 }
 
 type snapshot struct {
-	System system     `json:"system"`
-	Music  *track     `json:"music"`
-	AI     []provider `json:"ai"`
-	Fleet  []node     `json:"fleet"`
+	System system                     `json:"system"`
+	Music  *track                     `json:"music"`
+	Data   map[string]json.RawMessage `json:"data"`
+}
+
+// dataTTL es cuánto vive un dato empujado si nadie lo renueva.
+const dataTTL = 5 * time.Minute
+
+type pushed struct {
+	value json.RawMessage
+	at    time.Time
 }
 
 // collector junta los datos en segundo plano para que leerlos nunca bloquee.
 type collector struct {
-	mu   sync.RWMutex
-	snap snapshot
+	mu     sync.RWMutex
+	snap   snapshot
+	pushes map[string]pushed
+}
+
+func newCollector() *collector {
+	return &collector{snap: snapshot{System: system{Battery: -1}}, pushes: map[string]pushed{}}
 }
 
 func (c *collector) get() snapshot {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	return c.snap
+	s := c.snap
+	s.Data = map[string]json.RawMessage{}
+	for k, p := range c.pushes {
+		if time.Since(p.at) < dataTTL {
+			s.Data[k] = p.value
+		}
+	}
+	return s
+}
+
+// push guarda un dato externo; devuelve false si ya hay demasiadas claves.
+func (c *collector) push(key string, value json.RawMessage) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for k, p := range c.pushes {
+		if time.Since(p.at) >= dataTTL {
+			delete(c.pushes, k)
+		}
+	}
+	if _, ok := c.pushes[key]; !ok && len(c.pushes) >= 64 {
+		return false
+	}
+	c.pushes[key] = pushed{value, time.Now()}
+	return true
 }
 
 func (c *collector) update(f func(*snapshot)) {
@@ -75,10 +87,6 @@ func (c *collector) update(f func(*snapshot)) {
 }
 
 func (c *collector) run(ctx context.Context) {
-	go every(ctx, 30*time.Second, func() {
-		ai, fleet := fetchQuotas(), fetchFleet()
-		c.update(func(s *snapshot) { s.AI, s.Fleet = ai, fleet })
-	})
 	var prevBusy, prevTotal uint64
 	every(ctx, time.Second, func() {
 		busy, total := cpuTimes(readFile("/proc/stat"))
@@ -180,56 +188,4 @@ func nowPlaying() *track {
 		return nil
 	}
 	return &track{Status: f[0], Title: f[1], Artist: f[2]}
-}
-
-var client = &http.Client{Timeout: 8 * time.Second}
-
-func getJSON(path string, v any) error {
-	req, err := http.NewRequest(http.MethodGet, phonebox+path, nil)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("X-PhoneBox-Panel", "1")
-	res, err := client.Do(req)
-	if err != nil {
-		return err
-	}
-	defer res.Body.Close()
-	return json.NewDecoder(res.Body).Decode(v)
-}
-
-func fetchQuotas() []provider {
-	var r struct {
-		Providers []provider `json:"providers"`
-	}
-	if getJSON("quotas", &r) != nil {
-		return nil
-	}
-	out := []provider{}
-	for _, p := range r.Providers {
-		if len(p.Limits) > 0 {
-			out = append(out, p)
-		}
-	}
-	return out
-}
-
-func fetchFleet() []node {
-	var r struct {
-		Items map[string]struct {
-			Data json.RawMessage `json:"data"`
-		} `json:"items"`
-	}
-	if getJSON("push", &r) != nil {
-		return nil
-	}
-	out := []node{}
-	for _, key := range []string{"fleet-home", "fleet-vps"} {
-		// Otras claves de push usan "value" numérico: cada nodo se decodifica aparte.
-		var n node
-		if it, ok := r.Items[key]; ok && json.Unmarshal(it.Data, &n) == nil {
-			out = append(out, n)
-		}
-	}
-	return out
 }

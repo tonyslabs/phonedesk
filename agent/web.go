@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"strings"
@@ -11,12 +12,12 @@ import (
 
 // webHandler sirve el modo IP. Escucha solo en loopback y se publica en la
 // tailnet con `tailscale serve`, que aporta TLS y limita quién llega.
-func webHandler(c *collector, page string) http.Handler {
+func webHandler(a *app) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
-		fmt.Fprint(w, page)
+		fmt.Fprint(w, a.page)
 	})
 	mux.HandleFunc("GET /events", func(w http.ResponseWriter, r *http.Request) {
 		f, ok := w.(http.Flusher)
@@ -29,7 +30,7 @@ func webHandler(c *collector, page string) http.Handler {
 		tick := time.NewTicker(time.Second)
 		defer tick.Stop()
 		for {
-			b, err := json.Marshal(c.get())
+			b, err := json.Marshal(a.stateFor(a.trusted(r)))
 			if err != nil {
 				return
 			}
@@ -50,8 +51,50 @@ func webHandler(c *collector, page string) http.Handler {
 			w.WriteHeader(http.StatusForbidden)
 			return
 		}
-		if !runAction(r.PathValue("name")) {
+		name := r.PathValue("name")
+		if !isBuiltin(name) && !a.trusted(r) {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		if !a.actions.run(name) {
 			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /config", func(w http.ResponseWriter, r *http.Request) {
+		if !a.trusted(r) {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		raw, ok := readBody(w, r)
+		if !ok {
+			return
+		}
+		if err := a.config.set(raw); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	// Cualquier script de la PC puede mostrar un dato. No entra por la red:
+	// `tailscale serve` conserva el nombre *.ts.net y aquí solo vale loopback.
+	mux.HandleFunc("POST /push/{key}", func(w http.ResponseWriter, r *http.Request) {
+		if !local(r) {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		raw, ok := readBody(w, r)
+		if !ok {
+			return
+		}
+		key := r.PathValue("key")
+		if !keyRe.MatchString(key) || !json.Valid(raw) {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if !a.data.push(key, raw) {
+			w.WriteHeader(http.StatusTooManyRequests)
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
@@ -62,14 +105,48 @@ func webHandler(c *collector, page string) http.Handler {
 // onlyKnownHosts corta el DNS rebinding: solo se atiende por loopback o por la tailnet.
 func onlyKnownHosts(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		host := r.Host
-		if h, _, err := net.SplitHostPort(host); err == nil {
-			host = h
-		}
+		// Sin marcos ajenos: enmarcar el panel permitiría robar toques con sus permisos.
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
+		host := hostname(r.Host)
 		if host != "127.0.0.1" && host != "localhost" && !strings.HasSuffix(host, ".ts.net") {
 			w.WriteHeader(http.StatusForbidden)
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+func hostname(hostport string) string {
+	if h, _, err := net.SplitHostPort(hostport); err == nil {
+		return h
+	}
+	return hostport
+}
+
+// readBody exige la cabecera propia (contra CSRF) y limita el tamaño.
+func readBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
+	if r.Header.Get("X-Phonedesk") != "1" {
+		w.WriteHeader(http.StatusForbidden)
+		return nil, false
+	}
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxConfig))
+	if err != nil {
+		w.WriteHeader(http.StatusRequestEntityTooLarge)
+		return nil, false
+	}
+	return raw, true
+}
+
+// local indica que la petición viene de esta PC y no de `tailscale serve`, que
+// puede conservar un Host falso pero siempre añade X-Forwarded-For.
+func local(r *http.Request) bool {
+	host := hostname(r.Host)
+	return (host == "127.0.0.1" || host == "localhost") && r.Header.Get("X-Forwarded-For") == ""
+}
+
+// trusted decide quién puede editar y usar los botones propios sin cable: esta
+// PC o el usuario de la tailnet indicado en PHONEDESK_LOGIN.
+func (a *app) trusted(r *http.Request) bool {
+	return local(r) || (a.login != "" && r.Header.Get("Tailscale-User-Login") == a.login)
 }
