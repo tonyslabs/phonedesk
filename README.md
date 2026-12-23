@@ -49,7 +49,7 @@ systemctl --user enable --now phonedesk
 ```
 
 ### 2. App del iPhone
-1. Bajá `phonedesk-unsigned.ipa` del release `dev` (lo compila GitHub Actions).
+1. Bajá `phonedesk-unsigned.ipa` del [último release](https://github.com/tonyslabs/phonedesk/releases/latest).
 2. Firmala e instalala con [iloader](https://github.com/nab138/iloader) u otra herramienta similar.
 3. Abrila con el teléfono conectado. El panel aparece solo.
 
@@ -57,7 +57,9 @@ Con un Apple ID gratuito la firma **caduca cada 7 días**. En `deploy/signing/` 
 opcional (usa [ntfy](https://ntfy.sh) desde un segundo equipo; adaptá rutas a tu caso).
 
 ### 3. App de Android
-Necesita JDK 17 o superior y el SDK de Android (`ANDROID_HOME`).
+Bajá `phonedesk.apk` del [último release](https://github.com/tonyslabs/phonedesk/releases/latest) e
+instalalo con la depuración USB activada (`adb install phonedesk.apk`). Para compilarlo necesitás JDK 17 o superior y el SDK de
+Android (`ANDROID_HOME`):
 ```sh
 cd android && ./gradlew assembleDebug
 adb install app/build/outputs/apk/debug/app-debug.apk

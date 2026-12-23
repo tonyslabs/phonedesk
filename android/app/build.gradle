@@ -2,6 +2,11 @@ plugins {
     id "com.android.application"
 }
 
+// La firma vive fuera del repo; sin ella el release sale sin firmar.
+def signing = new Properties()
+def signingFile = file("${System.getProperty('user.home')}/.android/phonedesk-signing.properties")
+if (signingFile.exists()) signingFile.withInputStream { signing.load(it) }
+
 android {
     namespace "dev.tonyslabs.phonedesk"
     compileSdk 36
@@ -11,7 +16,22 @@ android {
         minSdk 26
         targetSdk 35
         versionCode 1
-        versionName "0.1"
+        versionName "0.1.0"
+    }
+    signingConfigs {
+        if (signingFile.exists()) {
+            release {
+                storeFile file(signing.storeFile)
+                storePassword signing.storePassword
+                keyAlias signing.keyAlias
+                keyPassword signing.keyPassword
+            }
+        }
+    }
+    buildTypes {
+        release {
+            signingConfig signingConfigs.findByName("release")
+        }
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
