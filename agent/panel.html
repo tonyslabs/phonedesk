@@ -114,7 +114,7 @@
 <script>
   const $ = id => document.getElementById(id);
   // Por cable el HTML llega como about:blank; por IP se carga con http(s).
-  const native = location.protocol.startsWith('http') ? null : window.webkit?.messageHandlers?.phonedesk;
+  const native = location.protocol.startsWith('http') ? null : window.webkit?.messageHandlers?.phonedesk ?? window.phonedeskNative;
   const KEY = 'CABLE_KEY';
   // En el editor de la PC el panel va enmarcado con ?page=N para mostrar la página que se edita.
   const forced = Number(new URLSearchParams(location.search).get('page') ?? NaN);

@@ -27,19 +27,20 @@ tablero se arma desde el propio teléfono o desde un editor web en la PC.
 
 ## Estado
 
-Es un proyecto joven. Hoy el agente funciona en **Linux** y la app es para **iPhone** (iOS 17 o
-superior). Android, Windows y macOS están pendientes.
+Es un proyecto joven. Hoy el agente funciona en **Linux** y hay app para **iPhone** (iOS 17 o
+superior) y **Android** (8 o superior, probada en emulador). Windows y macOS están pendientes.
 
 ## Cómo está armado
 
 - `agent/`: agente en Go. Junta los datos, sirve el panel y ejecuta las acciones.
 - `ios/`: app Swift con un `WKWebView`. Escucha en el puerto 7420 solo en loopback: por ahí entra el cable.
+- `android/`: app Java con un `WebView`. Escucha en un socket local al que solo llega `adb`.
 - El panel es un único HTML, así que cambiarlo **no requiere recompilar la app**.
 
 ## Instalación
 
 ### 1. Agente
-Necesita Go, `usbmuxd`, `playerctl` y `pamixer`.
+Necesita Go, `playerctl` y `pamixer`; `usbmuxd` para iPhone y `adb` para Android.
 ```sh
 git clone https://github.com/tonyslabs/phonedesk && cd phonedesk/agent
 go build -o ~/.local/bin/phonedesk-agent .
@@ -54,6 +55,14 @@ systemctl --user enable --now phonedesk
 
 Con un Apple ID gratuito la firma **caduca cada 7 días**. En `deploy/signing/` hay un aviso
 opcional (usa [ntfy](https://ntfy.sh) desde un segundo equipo; adaptá rutas a tu caso).
+
+### 3. App de Android
+Necesita JDK 17 o superior y el SDK de Android (`ANDROID_HOME`).
+```sh
+cd android && ./gradlew assembleDebug
+adb install app/build/outputs/apk/debug/app-debug.apk
+```
+Activá la depuración USB en el teléfono, aceptá la clave de la PC y abrí la app.
 
 ## Personalizar
 
@@ -91,6 +100,10 @@ La dirección se escribe en la app (tocar con tres dedos para cambiarla).
   carátulas) y controla la música. Editar y usar botones propios exige que `PHONEDESK_LOGIN` sea
   tu usuario de Tailscale.
 - Por cable, cada conexión usa una clave que las páginas web embebidas no pueden leer.
+- En Android otras apps del teléfono no pueden conectarse: solo `adb`.
+- **Límite:** la PC no distingue tu teléfono de otro. Quien enchufe un equipo con la app (iPhone, o
+  Android con depuración USB) ve el panel y puede usar tus botones. No puede definir comandos.
+  El emparejamiento por teléfono está pendiente.
 
 ## Protocolo del cable
 

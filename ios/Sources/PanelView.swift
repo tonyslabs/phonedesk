@@ -39,6 +39,8 @@ struct PanelView: UIViewRepresentable {
         private let link: Link
         private var retry: DispatchWorkItem?
         private var onCable = false
+        private var panelShown = false
+        private var panel = ""
         weak var web: WKWebView?
 
         init(link: Link) { self.link = link }
@@ -50,8 +52,10 @@ struct PanelView: UIViewRepresentable {
             case "html":
                 onCable = true
                 retry?.cancel()
-                web?.loadHTMLString(message["html"] as? String ?? "", baseURL: nil)
+                panel = message["html"] as? String ?? ""
+                showPanel()
             case "data":
+                guard panelShown else { return }
                 // Los datos van como argumento, nunca concatenados en el código.
                 web?.callAsyncJavaScript("window.phonedesk?.data(d)",
                                          arguments: ["d": message["data"] ?? [:]],
@@ -59,6 +63,11 @@ struct PanelView: UIViewRepresentable {
             default:
                 break
             }
+        }
+
+        private func showPanel() {
+            web?.loadHTMLString(panel, baseURL: nil)
+            panelShown = true
         }
 
         func cableLost() {
@@ -72,6 +81,7 @@ struct PanelView: UIViewRepresentable {
             guard let url = URL(string: savedAddress), url.scheme == "https" else {
                 return showWaiting(notice: "")
             }
+            panelShown = false
             web?.load(URLRequest(url: url, timeoutInterval: 8))
         }
 
@@ -82,6 +92,7 @@ struct PanelView: UIViewRepresentable {
         }
 
         private func showWaiting(notice: String) {
+            panelShown = false
             let value = savedAddress
                 .replacingOccurrences(of: "&", with: "&amp;")
                 .replacingOccurrences(of: "\"", with: "&quot;")
@@ -131,13 +142,14 @@ struct PanelView: UIViewRepresentable {
             let text = String(name.dropFirst(3)).trimmingCharacters(in: .whitespacesAndNewlines)
             if text.isEmpty {
                 UserDefaults.standard.removeObject(forKey: Self.addressKey)
-                return showWaiting(notice: "dirección borrada")
+                return onCable ? showPanel() : showWaiting(notice: "dirección borrada")
             }
             guard let url = URL(string: text), url.scheme == "https", url.host != nil else {
                 return showWaiting(notice: "la dirección debe empezar con https://")
             }
             UserDefaults.standard.set(text, forKey: Self.addressKey)
-            showIdle()
+            // Con cable se guarda para después; el panel del cable sigue a la vista.
+            onCable ? showPanel() : showIdle()
         }
 
         /// Un 502 u otro error HTTP cuenta como fallo, no como panel cargado.

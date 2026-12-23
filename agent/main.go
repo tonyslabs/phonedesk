@@ -66,18 +66,25 @@ func main() {
 		log.Print(srv.ListenAndServe())
 	}()
 
+	// Cada tipo de teléfono tiene su propio cable; pueden estar los dos a la vez.
+	go a.cable("Android", dialADB)
+	a.cable("iPhone", func() (net.Conn, error) { return dialUSB(appPort) })
+}
+
+// cable mantiene una conexión con un tipo de teléfono y la recupera si se corta.
+func (a *app) cable(name string, dial func() (net.Conn, error)) {
 	last := ""
 	for {
-		conn, err := dialUSB(appPort)
+		conn, err := dial()
 		if err == nil {
-			log.Print("conectado por cable")
+			log.Printf("%s: conectado por cable", name)
 			last = ""
 			err = a.serve(conn)
 		}
 		// Solo se registra cuando el error cambia, para no llenar el log al reintentar.
 		if err.Error() != last {
 			last = err.Error()
-			log.Print(last)
+			log.Printf("%s: %s", name, last)
 		}
 		time.Sleep(2 * time.Second)
 	}

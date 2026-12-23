@@ -4,3 +4,7 @@ ios/build/
 ios/Info.plist
 /agent/agent
 /agent/phonedesk-agent
+.gradle/
+android/**/build/
+android/local.properties
+*.apk
