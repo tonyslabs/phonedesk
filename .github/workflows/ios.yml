@@ -4,13 +4,13 @@ on:
   push:
     paths: ["ios/**", ".github/workflows/ios.yml"]
 permissions:
-  contents: read
+  contents: write
 jobs:
   ipa:
     runs-on: macos-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: brew install xcodegen
       - name: Compilar sin firma
         working-directory: ios
@@ -24,8 +24,10 @@ jobs:
           mkdir Payload
           cp -R build/Build/Products/Release-iphoneos/PhoneDesk.app Payload/
           zip -qr ../phonedesk-unsigned.ipa Payload
-      - uses: actions/upload-artifact@v4
-        with:
-          name: phonedesk-unsigned
-          path: phonedesk-unsigned.ipa
-          retention-days: 14
+      # Release en vez de artifact: no consume la cuota de artifacts de la cuenta.
+      - name: Publicar IPA
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view dev >/dev/null 2>&1 || gh release create dev --prerelease --title "Última compilación" --notes "IPA sin firmar"
+          gh release upload dev phonedesk-unsigned.ipa --clobber

@@ -12,6 +12,6 @@ Cada mensaje: 4 bytes (longitud, big-endian) + JSON UTF-8.
 - teléfono → PC: `{"type":"action","name":"…"}`
 
 ## Uso
-1. GitHub Actions (`ios`) genera `phonedesk-unsigned.ipa`.
+1. GitHub Actions (`ios`) publica `phonedesk-unsigned.ipa` en el release `dev`: `gh release download dev`.
 2. Firmarla e instalarla en el iPhone (iloader / IPAForge con un Apple ID).
 3. Abrir la app y ejecutar `cd agent && go run .`
